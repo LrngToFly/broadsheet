@@ -27,6 +27,11 @@ struct EmailPage: View {
                     Toggle("Mark emails as read when they're filed", isOn: Binding(get: { read.value.bool ?? false }, set: { v in set("mailbox.markFiledAsRead", v ? "true" : "false") }))
                     resetRow(read)
                 }
+                if let opened = setting("mailbox.markOpenedAsRead") {
+                    Toggle("Mark emails as read when you open them in the paper", isOn: Binding(get: { opened.value.bool ?? true }, set: { v in set("mailbox.markOpenedAsRead", v ? "true" : "false") }))
+                        .help("A split newsletter's email is marked read once you've read all of its pieces.")
+                    resetRow(opened)
+                }
             } header: { Text("Mailbox") } footer: {
                 Text("Either way, sign-in, receipt and welcome emails stay in the Inbox. In a shared mailbox, add include rules on the Rules page.")
                     .font(.caption).foregroundStyle(.secondary)

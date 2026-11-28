@@ -71,6 +71,8 @@ public struct SourceRecord: Sendable, Hashable, Identifiable {
     public var cartoon: Bool = false
     /// A followed feed: seconds between checks (nil: every hour).
     public var checkEvery: Int? = nil
+    /// You pay for it: its posts rank higher.
+    public var paid: Bool = false
 
     public var muted: Bool { status == "muted" }
     /// You rate it 👎 often (3 or more ratings, averaging below −0.3): the unsubscribe helper suggests it.
@@ -98,7 +100,7 @@ extension Database {
         return try query(
             """
             SELECT s.id, coalesce(s.display_name, s.id) AS name, s.display_name, s.channel, s.status, s.format, s.looks_like,
-                   s.fixed_section_id, s.last_post_at, s.origin, s.match_json, s.feed_url, s.site_url, s.unsubscribe_url, s.split_when, s.always_show, s.cartoon, s.check_every_s,
+                   s.fixed_section_id, s.last_post_at, s.origin, s.match_json, s.feed_url, s.site_url, s.unsubscribe_url, s.split_when, s.always_show, s.cartoon, s.check_every_s, s.paid,
                    (SELECT count(*) FROM source_posts p WHERE p.source_id = s.id AND p.published_at >= ?) AS posts30,
                    (SELECT avg(rating) FROM preference_records r WHERE r.source_id = s.id AND r.rating IS NOT NULL) AS avg_rating,
                    (SELECT count(rating) FROM preference_records r WHERE r.source_id = s.id) AS ratings
@@ -129,6 +131,7 @@ extension SourceRecord {
         alwaysShow = row["always_show"]?.int == 1
         cartoon = row["cartoon"]?.int == 1
         checkEvery = row["check_every_s"]?.int
+        paid = row["paid"]?.int == 1
         splitWhen = row["split_when"]?.string.flatMap { try? JSONDecoder().decode(SplitWhen.self, from: Data($0.utf8)) }?.cleaned
         if channel == "feed" {
             address = row["site_url"]?.string ?? row["feed_url"]?.string ?? ""
@@ -140,10 +143,11 @@ extension SourceRecord {
 }
 
 /// The `broadsheet source` arguments for what changed in the editor; empty when nothing did.
-public func sourceEditArguments(from old: SourceRecord, name: String, section: String?, format: SourceFormat, included: Bool, splitWhen: SplitWhen? = nil, alwaysShow: Bool? = nil, cartoon: Bool? = nil, checkEvery: Int? = nil) -> [String] {
+public func sourceEditArguments(from old: SourceRecord, name: String, section: String?, format: SourceFormat, included: Bool, splitWhen: SplitWhen? = nil, alwaysShow: Bool? = nil, cartoon: Bool? = nil, checkEvery: Int? = nil, paid: Bool? = nil) -> [String] {
     var args: [String] = []
     if let alwaysShow, alwaysShow != old.alwaysShow { args.append(alwaysShow ? "--always-show" : "--not-always-show") }
     if let cartoon, cartoon != old.cartoon { args.append(cartoon ? "--cartoon" : "--no-cartoon") }
+    if let paid, paid != old.paid { args.append(paid ? "--paid" : "--not-paid") }
     if let checkEvery, checkEvery != old.checkEvery ?? CheckEvery.hour { args += ["--check-every", CheckEvery.argument(checkEvery)] }
     let split = splitWhen?.cleaned
     if format != .normal && split != old.splitWhen { args += ["--split-when", split?.argument ?? "always"] }

@@ -25,3 +25,9 @@ Goal (from [PLAN.md §10](../PLAN.md#10-phased-delivery)): someone else can set 
   - **The reader website** answers, was built with this copy's Microsoft client ID (the usual reason sign-in fails: the `ENTRA_CLIENT_ID` variable missing or wrong), and has its sign-in page, `redirect.html`.
   - **Broadsheet Admin** is installed (optional).
 
+## After Phase 4 (2026-11-28)
+
+- **Opened means read in Outlook:** opening an article in the reader marks its email read in the newsletter mailbox. A roundup or multi-section newsletter's email is marked read once you've read every piece of it that's in the paper; feed posts have no email. On by default; Admin's Email page has the switch (`mailbox.markOpenedAsRead`).
+- **Paid newsletters:** the **Paid** switch on a newsletter (Admin's Sources page, or `broadsheet source <id> --paid`, migration 18) gives its posts a ranking bonus, `ranking.paid` (0.15 by default; Settings → The paper).
+- **Failure alerts:** after each run, if it and the run before both had errors, a Mac notification says so (at most every 6 hours for the same trouble), and another says when runs work again. A run that stops on an error is now recorded in the run history too. A damaged database is announced once, when it's found. The notifications come through macOS's own `osascript`, so macOS lists them under Script Editor (System Settings → Notifications). The reader shows a banner when the paper is more than 6 hours old, which also covers a Mac that's off.
+

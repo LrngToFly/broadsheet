@@ -16,6 +16,22 @@ const FOLDER = "ratings";
 /** Graph's well-known name for the Deleted Items folder. */
 export const DELETED_ITEMS = "deleteditems";
 
+/**
+ * The email to mark read in Outlook when you've opened an item in the paper: the item's own email, or, for a piece
+ * of a split newsletter (a brief or a section), the newsletter's email once every piece of it in the paper is read.
+ * Null for feed posts, and while a newsletter still has pieces you haven't read.
+ */
+export function emailToMarkRead(db: Db, itemId: string): string | null {
+  const item = db.prepare("SELECT channel, message_id, parent_id FROM items WHERE id = ?").get(itemId) as { channel: string; message_id: string | null; parent_id: string | null } | undefined;
+  if (!item || item.channel !== "email") return null;
+  if (!item.parent_id) return item.message_id;
+  const unread = db
+    .prepare("SELECT count(*) n FROM items WHERE parent_id = ? AND read_at IS NULL AND hidden_by IS NULL AND (is_article IS NULL OR is_article = 1)")
+    .get(item.parent_id) as { n: number };
+  if (unread.n > 0) return null;
+  return (db.prepare("SELECT message_id FROM items WHERE id = ?").get(item.parent_id) as { message_id: string | null } | undefined)?.message_id ?? null;
+}
+
 /** Keep (or update) the long-term record of an item you rated, moved or hid. No article text. */
 export function upsertPreference(
   db: Db,
@@ -38,7 +54,7 @@ export function upsertPreference(
   }
 }
 
-export async function applyReaderActions(opts: { db: Db; appFolder: ActionsPort; mail: MailPort; contentDir?: string; now?: Date }): Promise<ActionsResult> {
+export async function applyReaderActions(opts: { db: Db; appFolder: ActionsPort; mail: MailPort; contentDir?: string; now?: Date; markOpenedAsRead?: boolean }): Promise<ActionsResult> {
   const { db, appFolder, mail } = opts;
   const now = (opts.now ?? new Date()).toISOString();
   const result: ActionsResult = { files: 0, applied: 0, ignored: 0, errors: [] };
@@ -56,7 +72,7 @@ export async function applyReaderActions(opts: { db: Db; appFolder: ActionsPort;
     done.push(name);
   }
   result.files = names.length;
-  const applied = await applyActions({ db, mail, actions, contentDir: opts.contentDir, now: opts.now });
+  const applied = await applyActions({ db, mail, actions, contentDir: opts.contentDir, now: opts.now, markOpenedAsRead: opts.markOpenedAsRead });
   result.applied = applied.applied;
   result.ignored = applied.ignored;
   result.errors.push(...applied.errors);
@@ -67,7 +83,7 @@ export async function applyReaderActions(opts: { db: Db; appFolder: ActionsPort;
 }
 
 /** Apply actions, whether from the reader's files or from Admin (`broadsheet act`). The latest action wins. */
-export async function applyActions(opts: { db: Db; mail: MailPort; actions: ReaderAction[]; contentDir?: string; now?: Date }): Promise<Omit<ActionsResult, "files">> {
+export async function applyActions(opts: { db: Db; mail: MailPort; actions: ReaderAction[]; contentDir?: string; now?: Date; markOpenedAsRead?: boolean }): Promise<Omit<ActionsResult, "files">> {
   const { db, mail } = opts;
   const now = (opts.now ?? new Date()).toISOString();
   const result = { applied: 0, ignored: 0, errors: [] as string[] };
@@ -105,6 +121,16 @@ export async function applyActions(opts: { db: Db; mail: MailPort; actions: Read
       case "read":
         // Only on the item itself, which expires in a few days: no long-term reading history is kept.
         db.prepare("UPDATE items SET read_at = ? WHERE id = ?").run(a.read ? a.at : null, a.itemId);
+        if (a.read && opts.markOpenedAsRead) {
+          const email = emailToMarkRead(db, a.itemId);
+          if (email) {
+            try {
+              await mail.markRead(email);
+            } catch (e) {
+              result.errors.push(`couldn't mark its email read: ${(e as Error).message}`); // not worth failing the action for
+            }
+          }
+        }
         break;
       case "move": {
         const target = sections.get(a.section);

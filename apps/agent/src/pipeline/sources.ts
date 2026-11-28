@@ -24,6 +24,8 @@ export type SourceChanges = {
   cartoon?: boolean;
   /** A followed feed: seconds between checks (null: every hour). */
   checkEvery?: number | null;
+  /** You pay for it: it ranks higher (ranking.paid). */
+  paid?: boolean;
 };
 
 export type EditResult = { changed: string[]; moved: number; errors: string[] };
@@ -115,6 +117,14 @@ export async function editSource(
         }
       }
       result.changed.push(changes.cartoon ? `shows its cartoon of the day${found ? ` (found ${found} in current emails)` : ""}` : "no longer shows its cartoon");
+    }
+  }
+
+  if (changes.paid !== undefined) {
+    const was = (db.prepare("SELECT paid FROM sources WHERE id = ?").get(id) as { paid: number }).paid === 1;
+    if (was !== changes.paid) {
+      db.prepare("UPDATE sources SET paid = ? WHERE id = ?").run(changes.paid ? 1 : 0, id);
+      result.changed.push(changes.paid ? "marked paid: its posts rank higher" : "no longer marked paid");
     }
   }
 

@@ -14,7 +14,7 @@ describe("Config", () => {
   it("fills in defaults from a minimal file", () => {
     const c = Config.parse(minimal);
     expect(c.sections).toEqual(DEFAULT_SECTIONS);
-    expect(c.mailbox).toEqual({ mode: "dedicated", rootFolder: "The Broadsheet", markFiledAsRead: false });
+    expect(c.mailbox).toEqual({ mode: "dedicated", rootFolder: "The Broadsheet", markFiledAsRead: false, markOpenedAsRead: true });
     expect(c.ai.model).toBe("gemma4:12b");
     expect(c.politeness.idleMinutes).toBe(10);
     expect(c.retention.days).toBe(4);

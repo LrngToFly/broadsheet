@@ -50,7 +50,7 @@ export async function publish(opts: {
 
   const rows = db
     .prepare(
-      `SELECT i.*, coalesce(s.display_name, s.id) AS source_name, parent.title AS newsletter_title FROM items i JOIN sources s ON s.id = i.source_id
+      `SELECT i.*, coalesce(s.display_name, s.id) AS source_name, s.paid AS source_paid, parent.title AS newsletter_title FROM items i JOIN sources s ON s.id = i.source_id
          LEFT JOIN items parent ON parent.id = i.parent_id
        WHERE i.kind != 'newsletter' AND i.hidden_by IS NULL AND (i.is_article IS NULL OR i.is_article = 1 OR s.always_show = 1) AND (i.published_at >= ? OR i.saved = 1)`,
     )
@@ -113,7 +113,7 @@ export async function publish(opts: {
       whyItsHere: summarized ? r.why_its_here : null,
       readMinutes: r.read_minutes ?? Math.max(1, Math.round(r.word_count / WORDS_PER_MINUTE)),
       score: score(
-        { publishedAt: r.published_at, interest: summarized ? r.interest : null, sourceId: r.source_id, author: r.author, tags: JSON.parse(r.tags_json), section: r.section_id },
+        { publishedAt: r.published_at, interest: summarized ? r.interest : null, sourceId: r.source_id, author: r.author, tags: JSON.parse(r.tags_json), section: r.section_id, paid: r.source_paid === 1 },
         now, config, learned,
       ),
       image: r.image,

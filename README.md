@@ -20,11 +20,11 @@ The Broadsheet reads the newsletters arriving in a dedicated email account (Subs
 
 - **Reads and files your newsletters.** New mail is collected every 15 minutes. Each newsletter becomes a source automatically, and its emails are filed into Outlook folders that mirror the paper's sections. Account mail (sign-ins, receipts, welcomes) is left alone. Sites you follow by URL are checked every hour, or as often as you choose for each one.
 - **Summarizes and ranks with a local AI.** Gemma 4 (12B) writes a summary and key points, picks a section, and scores how interesting each item is *to you*. The ranking blends that with your ratings of authors and topics, freshness, and how widely a story is covered.
-- **Learns from you.** 👍 👌 👎 ratings with an optional "why", a free-text **In your own words** profile, and rules written in plain English ("never show crypto posts") or as exact conditions. Gemma drafts rule suggestions from what you hide, and nothing is hidden beyond one item until you approve.
+- **Learns from you.** 👍 👌 👎 ratings with an optional "why", newsletters you mark as paid ranked higher, a free-text **In your own words** profile, and rules written in plain English ("never show crypto posts") or as exact conditions. Gemma drafts rule suggestions from what you hide, and nothing is hidden beyond one item until you approve.
 - **Handles real newsletters.** Roundups (many short stories in one email) are split into briefs: **News in Brief** on the Front Page, **In brief** on each section. The same story from several newsletters is matched, shown once as a brief, and ranked higher. Newsletters you always want, such as a daily letter, get a pinned panel, and the day's cartoon has its own spot.
 - **Respects the Mac it runs on.** The Mac is also someone's personal computer, so AI work runs only when nobody is using it (idle time, memory, load and thermal checks) and gives the memory back when done.
-- **Keeps your place across devices.** Ratings, saves, hides and what you've read sync between your phone, tablet and computer; read articles drop out after a refresh.
-- **Stays safe on a home computer.** Daily database backups (and a weekly copy in OneDrive), an integrity check before every run, atomic file writes, and repair of anything a power cut interrupts.
+- **Keeps your place across devices.** Ratings, saves, hides and what you've read sync between your phone, tablet and computer; read articles drop out after a refresh, and their emails are marked read in Outlook.
+- **Stays safe on a home computer.** Daily database backups (and a weekly copy in OneDrive), an integrity check before every run, atomic file writes, and repair of anything a power cut interrupts. A Mac notification says when runs keep failing, and the reader says when the paper is out of date.
 
 ## How it works
 

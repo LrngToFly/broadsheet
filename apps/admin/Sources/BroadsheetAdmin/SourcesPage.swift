@@ -66,6 +66,7 @@ struct SourcesPage: View {
                     if r.source.unsubscribeCandidate { Badge("Unsubscribe?", .red) }
                     if r.source.alwaysShow { Badge("📌 Always", .teal) }
                     if r.source.cartoon { Badge("Cartoon", .pink) }
+                    if r.source.paid { Badge("Paid", .green) }
                 }
             }
             .width(min: 180, ideal: 240)
@@ -152,6 +153,7 @@ struct SourceEditor: View {
     @State private var alwaysShow: Bool
     @State private var cartoon: Bool
     @State private var checkEvery: Int
+    @State private var paid: Bool
     @State private var splitSome: Bool
     @State private var split: SplitWhen
     @State private var working = false
@@ -171,12 +173,13 @@ struct SourceEditor: View {
         _alwaysShow = State(initialValue: source.alwaysShow)
         _cartoon = State(initialValue: source.cartoon)
         _checkEvery = State(initialValue: source.checkEvery ?? CheckEvery.hour)
+        _paid = State(initialValue: source.paid)
         _splitSome = State(initialValue: source.splitWhen != nil)
         _split = State(initialValue: source.splitWhen ?? SplitWhen())
     }
 
     private var args: [String] {
-        sourceEditArguments(from: source, name: name, section: section, format: format, included: included, splitWhen: splitSome ? split : nil, alwaysShow: alwaysShow, cartoon: cartoon, checkEvery: source.channel == "feed" ? checkEvery : nil)
+        sourceEditArguments(from: source, name: name, section: section, format: format, included: included, splitWhen: splitSome ? split : nil, alwaysShow: alwaysShow, cartoon: cartoon, checkEvery: source.channel == "feed" ? checkEvery : nil, paid: paid)
     }
 
     var body: some View {
@@ -195,6 +198,8 @@ struct SourceEditor: View {
                     ForEach(SourceFormat.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Include its emails", isOn: $included)
+                Toggle("Paid: I pay for this one", isOn: $paid)
+                    .help("Its posts rank higher than most others (Settings → Ranking sets how much).")
                 Toggle("Always show its newest post", isOn: $alwaysShow)
                     .help("At the top of its section and the Front Page until you've read it; then it goes until the next one arrives.")
                 if source.channel == "feed" {
@@ -273,7 +278,7 @@ struct SourceEditor: View {
             Section {
                 HStack {
                     Button("Revert") {
-                        name = source.name; section = source.fixedSection; format = source.format; included = !source.muted; alwaysShow = source.alwaysShow; cartoon = source.cartoon; checkEvery = source.checkEvery ?? CheckEvery.hour
+                        name = source.name; section = source.fixedSection; format = source.format; included = !source.muted; alwaysShow = source.alwaysShow; cartoon = source.cartoon; checkEvery = source.checkEvery ?? CheckEvery.hour; paid = source.paid
                         splitSome = source.splitWhen != nil; split = source.splitWhen ?? SplitWhen()
                     }
                         .disabled(args.isEmpty || working)

@@ -42,6 +42,10 @@ function useRoute(): Route {
 
 // ---- Small helpers -----------------------------------------------------------------------------------
 
+/** The agent republishes every 15 minutes, so a paper this old means it isn't running. */
+const STALE_HOURS = 6;
+const isStale = (iso: string) => Date.now() - new Date(iso).getTime() > STALE_HOURS * 3_600_000;
+
 function ago(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (mins < 1) return "just now";
@@ -845,6 +849,11 @@ export function App() {
       </header>
 
       <main>
+        {state.kind === "ready" && !state.offline && isStale(state.edition.generatedAt) && (
+          <p className="stale-banner" role="status">
+            The paper was last updated {ago(state.edition.generatedAt)}. Is the Mac on and awake? (<code>broadsheet doctor</code> on the Mac checks everything.)
+          </p>
+        )}
         {state.kind === "loading" && <p className="empty">Fetching today's edition…</p>}
         {state.kind === "error" && <p className="error">Couldn't load the edition: {state.message}</p>}
         {edition && route.page === "front" && <FrontPage items={unreadItems} read={read} />}

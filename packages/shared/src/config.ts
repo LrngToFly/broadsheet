@@ -57,6 +57,9 @@ export const Config = z
         /** The Outlook folder that holds the section folders. */
         rootFolder: z.string().min(1).default("The Broadsheet"),
         markFiledAsRead: z.boolean().default(false),
+        /** Opening an article in the reader marks its email read in Outlook (a split newsletter's email once
+         *  you've read all of its pieces in the paper). */
+        markOpenedAsRead: z.boolean().default(true),
       })
       .prefault({}),
     sections: z.array(Section).min(1).default(DEFAULT_SECTIONS),
@@ -99,6 +102,8 @@ export const Config = z
         exploration: z.number().min(0).max(0.5).default(0.05),
         /** Bonus per extra newsletter carrying the same story (at most 4 counted), so widely covered news ranks higher. */
         coverage: z.number().min(0).max(0.2).default(0.03),
+        /** Bonus for newsletters you pay for (marked Paid in Admin), so they rank above most others. */
+        paid: z.number().min(0).max(0.5).default(0.15),
       })
       .prefault({}),
     /** Where your reader is published, e.g. https://you.github.io/broadsheet/ (Admin's "Open the Broadsheet").

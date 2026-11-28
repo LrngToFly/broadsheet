@@ -79,6 +79,7 @@ struct SettingsPage: View {
                 weight("ranking.freshness", "Freshness")
                 weight("ranking.learnedTopics", "How far learned topics can outweigh Gemma")
                 weight("ranking.coverage", "Widely covered stories (bonus per extra newsletter, up to 4)", range: 0...0.2, step: 0.01)
+                weight("ranking.paid", "Newsletters you pay for (bonus; mark them Paid on the Sources page)", range: 0...0.5, step: 0.01)
             } header: { Text("The paper") } footer: {
                 Text("The ranking weighs interest, author and freshness against each other; only their proportions matter.").font(.caption).foregroundStyle(.secondary)
             }

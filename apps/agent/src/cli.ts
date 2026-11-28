@@ -44,6 +44,7 @@ import { ReaderAction, SourceFormat } from "@broadsheet/shared";
 import { OllamaProvider, ollamaStatus } from "./ai/ollama.ts";
 import { acquireLock, keepAwakeWhileRunning, LOG_FILE, rotateLogs } from "./housekeeping.ts";
 import * as launchd from "./launchd.ts";
+import { alertAfterRun, notify } from "./alerts.ts";
 
 const p = paths();
 /** Which item Gemma is on, while it works; Admin's menu bar reads it. */
@@ -319,7 +320,31 @@ async function run(opts: { stage?: string; dryRun: boolean; force: boolean; limi
         return;
       }
     }
-    await runLocked(opts);
+    const started = new Date().toISOString();
+    let crash: unknown = null;
+    try {
+      await runLocked(opts);
+    } catch (e) {
+      crash = e;
+    }
+    if (!dryRun) {
+      // A run that stopped on an error is recorded too (Admin's Log, doctor and the alerts see it); then a Mac
+      // notification if runs keep failing, or have started working again.
+      const db = openDb(p.db);
+      try {
+        if (crash) {
+          db.prepare("INSERT INTO runs (started_at, finished_at, stage, errors_json) VALUES (?, ?, ?, ?)").run(
+            started, new Date().toISOString(), stage ?? "ab", JSON.stringify([crash instanceof Error ? crash.message : String(crash)]),
+          );
+        }
+        await alertAfterRun(db);
+      } catch {
+        // The alert is a courtesy; never let it hide the run's own error.
+      } finally {
+        db.close();
+      }
+    }
+    if (crash) throw crash;
   } finally {
     await rm(PROGRESS, { force: true });
     await release();
@@ -341,6 +366,7 @@ async function healthy(): Promise<boolean> {
     const latest = (await listBackups(p.backups))[0] ?? null;
     const fix = latest ? `broadsheet restore ${latest.date}` : "no backup yet: restore an export (Admin, Data)";
     console.log(`❌ The database is damaged (${problem}). Nothing was changed. To fix it: ${fix}`);
+    if (!existsSync(p.problem)) await notify({ title: "The Broadsheet has stopped", message: `Its database is damaged. To fix it: ${fix}` }); // once, when first found
     await writeFileAtomic(p.problem, JSON.stringify({ at: new Date().toISOString(), problem, backup: latest?.date ?? null, fix }));
     return false;
   }
@@ -368,7 +394,7 @@ async function runLocked(opts: { stage?: string; dryRun: boolean; force: boolean
 
     // Stage A: light, always runs. First, what you did in the reader since the last run.
     if (stage !== "b" && !dryRun) {
-      const acts = await applyReaderActions({ db, appFolder, mail, contentDir: p.content });
+      const acts = await applyReaderActions({ db, appFolder, mail, contentDir: p.content, markOpenedAsRead: config.mailbox.markOpenedAsRead });
       if (acts.files) console.log(`📱 ${acts.applied} reader action(s) applied from ${acts.files} file(s)${acts.ignored ? `, ${acts.ignored} for expired items ignored` : ""}.`);
       for (const e of acts.errors) console.log(`  ❌ ${e}`);
       errors.push(...acts.errors);
@@ -595,7 +621,7 @@ function checkEveryFlag(): number | null {
 
 /** Change one newsletter (Admin's Sources page runs this). */
 async function source(id: string | undefined) {
-  const usage = "Usage: broadsheet source <id> [--name \"New name\"] [--section <section id>|none] [--format normal|roundup|multi-section] [--split-when always|'<json>'] [--always-show|--not-always-show] [--cartoon|--no-cartoon] [--check-every 1h|6h|12h|1d] [--mute|--unmute]";
+  const usage = "Usage: broadsheet source <id> [--name \"New name\"] [--section <section id>|none] [--format normal|roundup|multi-section] [--split-when always|'<json>'] [--always-show|--not-always-show] [--cartoon|--no-cartoon] [--check-every 1h|6h|12h|1d] [--paid|--not-paid] [--mute|--unmute]";
   if (!id || id.startsWith("--")) throw new Error(usage);
   const changes: SourceChanges = {};
   if (flag("name") !== undefined) changes.name = flag("name");
@@ -625,6 +651,8 @@ async function source(id: string | undefined) {
   if (has("cartoon")) changes.cartoon = true;
   if (has("no-cartoon")) changes.cartoon = false;
   if (flag("check-every") !== undefined) changes.checkEvery = checkEveryFlag();
+  if (has("paid")) changes.paid = true;
+  if (has("not-paid")) changes.paid = false;
   if (has("mute")) changes.muted = true;
   if (has("unmute")) changes.muted = false;
   if (!Object.keys(changes).length) throw new Error(usage);
@@ -725,7 +753,7 @@ async function act(listJson: string | undefined) {
     return r.data;
   });
   await withConfigAndDb(async (config, db) => {
-    const r = await applyActions({ db, mail: new Mail(services(config).graph), actions, contentDir: p.content });
+    const r = await applyActions({ db, mail: new Mail(services(config).graph), actions, contentDir: p.content, markOpenedAsRead: config.mailbox.markOpenedAsRead });
     if (has("json")) console.log(JSON.stringify(r));
     else console.log(`${r.applied} applied${r.ignored ? `, ${r.ignored} had nothing to apply to` : ""}.${r.errors.map((e) => `\n  ❌ ${e}`).join("")}`);
     if (r.errors.length) process.exitCode = 1;
@@ -1263,7 +1291,7 @@ try {
   switch-to-feed <id> [--url <site>] [--preview]
                             get an email newsletter from its feed instead
   sources                   your newsletters, their formats, and which look like roundups
-  source <id> [--name "…"] [--section <id>|none] [--format …] [--mute|--unmute] [--always-show|--not-always-show] [--cartoon|--no-cartoon] [--check-every 12h]
+  source <id> [--name "…"] [--section <id>|none] [--format …] [--mute|--unmute] [--always-show|--not-always-show] [--cartoon|--no-cartoon] [--check-every 12h] [--paid|--not-paid]
          [--split-when always|'{"subject":"…","weekend":true,"looksLike":true}']
                             change one newsletter (current items and emails follow a new section)
   format <id> <format>      normal, roundup (each story a brief) or multi-section (each

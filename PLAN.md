@@ -557,11 +557,11 @@ The step-by-step guide is **[docs/DEPLOY.md](docs/DEPLOY.md)**: the newsletter a
 1. ~~Storage~~: **OneDrive App Folder (decided)**, in the **dedicated newsletter account (decided)**.
 2. ~~AI~~: **Gemma 4 12B via Ollama only, for now (decided).** Other providers can be added later.
 3. ~~Section list~~: **Current Events, Financial & Retirement, Technology, Gardening, Outdoors, Everything Else (decided)**, plus the `_Sorting` holding folder **(decided)**.
-4. **Mark filed emails as read?** Off by default.
+4. ~~Mark emails as read~~: **decided (2026-11-28).** Filing doesn't mark an email read (a switch in Admin turns that on); opening an article in the reader does (a split newsletter's email once all its pieces are read), also switchable on Admin's Email page.
 5. **Idle threshold:** you chose a different idle time from 10 minutes. What value? It stays adjustable in Admin either way.
 6. ~~Images~~: **cache copies in OneDrive (decided).**
 7. **Retention:** 4 days?
-8. **Paid posts:** should the few authors you pay for always rank first?
+8. ~~Paid posts~~: **decided (2026-11-28).** Mark a newsletter **Paid** on Admin's Sources page; its posts get a ranking bonus (`ranking.paid`, 0.15 by default, adjustable in Settings) that puts them above most others without overriding everything.
 9. **More readers:** "give to others" is read here as *they run their own copy*. Do you also want more than one reader on **your** copy, such as a spouse with their own ratings?
 10. ~~Local email archive~~: **none (decided).** Emails stay in Outlook; the Broadsheet keeps only sources, settings and preferences ([§7.1](#71-what-is-kept-long-term-and-where)).
 11. ~~First-install scan~~: **decided (2026-11-28).** `broadsheet backfill --days N` (30 by default; `scripts/install.sh` offers it) moves the Inbox's older newsletters into `_Add`, deciding about each with the regular rules; the regular runs then file them into their sections' folders and create their sources, but never show them in the paper ([docs/phase-4.md](docs/phase-4.md)).
@@ -574,4 +574,4 @@ The step-by-step guide is **[docs/DEPLOY.md](docs/DEPLOY.md)**: the newsletter a
 - **Morning Edition:** freeze a curated Front Page at 6 a.m. each day so the top stories don't shuffle while you read. The overnight idle hours make this nearly free.
 - **"Why it's here"** on every card, so the ranking is never a black box.
 - **Trim your inbox with direct feeds:** follow free authors you don't need to keep by URL instead of email. Keep paid authors, and anyone whose emails you want kept in the newsletter mailbox, on email.
-- **Failure alerts:** a macOS notification when a run fails, and a PWA banner if the edition is more than 6 hours stale.
+- ~~**Failure alerts**~~ (built 2026-11-28): a Mac notification when two runs in a row fail (at most every 6 hours, and again when it recovers), and a banner in the reader when the paper is more than 6 hours old.

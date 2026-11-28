@@ -337,4 +337,8 @@ export const migrations: string[] = [
   /* 17: how often a followed feed is checked (2026-11-28) */ `
   ALTER TABLE sources ADD COLUMN check_every_s INTEGER; -- seconds between checks of a feed; NULL: every hour
   `,
+
+  /* 18: newsletters you pay for rank higher (2026-11-28) */ `
+  ALTER TABLE sources ADD COLUMN paid INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

@@ -1,6 +1,6 @@
 // Ranking (PLAN.md §4.2):
 //
-//   score = (w_c · relevance + w_a · author + w_f · freshness) / (w_c + w_a + w_f) + exploration
+//   score = (w_c · relevance + w_a · author + w_f · freshness) / (w_c + w_a + w_f) + exploration + paid
 //
 //   relevance  Gemma's interest score (against your reader profile), blended with the topic affinity
 //              learned from your ratings. The more ratings behind the tags, the more the learned part counts,
@@ -9,6 +9,8 @@
 //   freshness  1 when new, 0 at the end of the retention window.
 //   exploration a small bonus for sources you've rated fewer than EXPLORE_UNTIL items from, so new sources
 //              get a fair chance instead of the paper narrowing to what it already knows you like.
+//   paid       ranking.paid (0.15 by default) for a newsletter you've marked Paid in Admin, so what you pay for
+//              ranks above most other items without overriding everything else.
 import type { Config } from "@broadsheet/shared";
 import { EXPLORE_UNTIL, NOTHING_LEARNED, type Learned } from "./affinity.ts";
 
@@ -25,9 +27,11 @@ export type RankInput = {
   author: string | null;
   tags: string[];
   section: string | null;
+  /** From a newsletter you pay for. */
+  paid?: boolean;
 };
 
-export type ScoreParts = { score: number; relevance: number; interest: number; topic: number; author: number; freshness: number; exploration: number };
+export type ScoreParts = { score: number; relevance: number; interest: number; topic: number; author: number; freshness: number; exploration: number; paid: number };
 
 export function scoreParts(item: RankInput, now: Date, config: Pick<Config, "ranking" | "retention">, learned: Learned = NOTHING_LEARNED): ScoreParts {
   const w = config.ranking;
@@ -42,9 +46,10 @@ export function scoreParts(item: RankInput, now: Date, config: Pick<Config, "ran
   const fresh = freshness(item.publishedAt, now, config.retention.days);
   const exploration = w.exploration * Math.max(0, 1 - learned.ratedFromSource(item.sourceId) / EXPLORE_UNTIL);
 
-  const score = (w.content * relevance + w.author * author + w.freshness * fresh) / total + exploration;
+  const paid = item.paid ? (w.paid ?? 0) : 0;
+  const score = (w.content * relevance + w.author * author + w.freshness * fresh) / total + exploration + paid;
   const r4 = (n: number) => Number(n.toFixed(4));
-  return { score: r4(score), relevance: r4(relevance), interest: r4(interest), topic: r4(topic.value), author: r4(author), freshness: r4(fresh), exploration: r4(exploration) };
+  return { score: r4(score), relevance: r4(relevance), interest: r4(interest), topic: r4(topic.value), author: r4(author), freshness: r4(fresh), exploration: r4(exploration), paid: r4(paid) };
 }
 
 export function score(item: RankInput, now: Date, config: Pick<Config, "ranking" | "retention">, learned?: Learned): number {

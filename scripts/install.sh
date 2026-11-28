@@ -83,6 +83,11 @@ if [[ -f "$HOME_DIR/msal-cache.bin" ]]; then ok "Signed in"; else
   run pnpm -s agent login
 fi
 run pnpm -s agent folders --create
+# Newsletters already in the Inbox from before: the regular runs read only the last few days.
+if (( CHECK )); then todo "would offer: pnpm agent backfill --days 30 (file older newsletters from the Inbox)"
+elif [[ -f "$HOME_DIR/broadsheet.db" ]] && ask "File the older newsletters already in the Inbox (the last 30 days) into their section folders? They won't appear in the paper."; then
+  pnpm -s agent backfill --days 30
+fi
 step "4. Checking everything"
 if (( CHECK )); then pnpm -s agent doctor || true; else pnpm -s agent doctor || { bad "Fix what doctor reports, then run this again."; exit 1; }; fi
 if [[ -f "$HOME/Library/LaunchAgents/com.thebroadsheet.agent.plist" ]]; then ok "Scheduled every 15 minutes"; else

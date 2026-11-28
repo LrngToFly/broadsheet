@@ -73,11 +73,12 @@ pnpm install
 pnpm agent init --client-id <id>        # creates ~/Library/Application Support/Broadsheet/broadsheet.config.json
 pnpm agent login                        # sign in with the NEWSLETTER account (a code you enter in a browser)
 pnpm agent folders --create             # creates "The Broadsheet" and its section folders in that mailbox
-pnpm agent doctor                       # checks sign-in, folders, OneDrive, Ollama and the model
+pnpm agent backfill --days 30 --dry-run # optional: older newsletters already in the Inbox (drop --dry-run to file them)
+pnpm agent doctor                       # checks sign-in, folders, OneDrive, Ollama, the schedule, backups and your reader site
 pnpm agent install                      # runs the agent every 15 minutes, in the background
 ```
 
-`init` works out your reader's address from your fork's GitHub address (`readerUrl` in the config file). The first run collects the last few days of newsletters; Gemma reads them the next time you leave the Mac alone for 10 minutes.
+`init` works out your reader's address from your fork's GitHub address (`readerUrl` in the config file). The first run collects the last few days of newsletters; Gemma reads them the next time you leave the Mac alone for 10 minutes. If the newsletter account already has older newsletters in its Inbox, `backfill` files them into their section folders (and creates their sources) without putting them in the paper; the install script offers it.
 
 ## 6. Broadsheet Admin, the Mac app (5 minutes, optional)
 
@@ -104,7 +105,7 @@ Then make it yours:
 
 ## If something's wrong
 
-- `pnpm agent doctor` checks everything and says what to fix.
+- `pnpm agent doctor` checks everything and says what to fix: sign-in, the Outlook folders, OneDrive, Ollama and the model, the schedule (and whether it still points at this folder), recent runs and backups, and your reader site (that it's up, was built with your client ID, and has its sign-in page).
 - `pnpm agent status` shows the schedule and the last runs; Admin's Status and Log pages show the same.
 - **"Signed out" or sign-in loops in the reader:** the redirect URI in step 2.4 must match your reader's address exactly, ending in `redirect.html`.
 - **Nothing gets summarized:** Gemma works only while the Mac is idle (10 minutes by default). `pnpm agent run --force` runs it now.

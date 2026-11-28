@@ -20,6 +20,7 @@ import { Mail } from "./microsoft/mail.ts";
 import { stageAEmail, type EmailOutcome } from "./pipeline/stage-a-email.ts";
 import { hiddenCards, publish } from "./pipeline/publish.ts";
 import { parseCheckEvery, stageAFeeds } from "./pipeline/stage-a-feeds.ts";
+import { backfill, BACKFILL_DEFAULT_DAYS } from "./pipeline/backfill.ts";
 import { discoverFeed } from "./feeds/feed.ts";
 import { stageB } from "./pipeline/stage-b.ts";
 import { learn } from "./pipeline/affinity.ts";
@@ -30,8 +31,8 @@ import { parseExactRule, saveExactRule, testRule } from "./pipeline/rule-editor.
 import { follow, guessSite, previewFeed, switchToFeed } from "./pipeline/following.ts";
 import { approveNew, backfillSkipped, includeSkipped, mailReview } from "./pipeline/mail-review.ts";
 import { exportData, forget, importData, storage } from "./data.ts";
-import { readerUrlFromRemote } from "./setup.ts";
-import { dailyBackup, integrityProblem, listBackups, restoreBackup, weeklyCloudBackup, writeFileAtomic } from "./backup.ts";
+import { checkBackups, checkReader, checkRuns, checkSchedulePaths, readerUrlFromRemote, type Finding } from "./setup.ts";
+import { dailyBackup, integrityProblem, listBackups, localDate, restoreBackup, weeklyCloudBackup, writeFileAtomic } from "./backup.ts";
 import { describeSplitWhen, setFormat, SplitWhen, splitWhenOf } from "./pipeline/split.ts";
 import { parsePause, pausedUntil, setPause } from "./pause.ts";
 import { describeSettings, isSettingKey, parseSettingValue, SETTINGS, setSetting, withSettings } from "./settings.ts";
@@ -129,6 +130,20 @@ function printFolders(r: FolderReport) {
   }
 }
 
+/** The first-install scan: file the Inbox's older newsletters through _Add, without putting them in the paper. */
+async function backfillCmd() {
+  const days = flag("days") !== undefined ? Number(flag("days")) : BACKFILL_DEFAULT_DAYS;
+  const dryRun = has("dry-run");
+  await withConfigAndDb(async (config, db) => {
+    const r = await backfill({ mail: new Mail(services(config).graph), db, config, days, dryRun, log: has("json") ? undefined : (l) => console.log(`  ${l}`) });
+    if (has("json")) return console.log(JSON.stringify(r));
+    if (!r.considered) return console.log(`No older mail in the Inbox from the last ${days} days (the regular runs already read the last ${config.retention.days}).`);
+    console.log(dryRun
+      ? `\nWould file ${r.moved} older newsletter(s) through _Add; ${r.left} email(s) would stay in the Inbox. Run it without --dry-run to do it.`
+      : `\nMoved ${r.moved} older newsletter(s) to _Add; ${r.left} email(s) stay in the Inbox. The next runs file them in their sections' folders (Gemma picks a section for those without a fixed one while you're away). They won't appear in the paper.`);
+  });
+}
+
 async function folders(create: boolean) {
   await withConfigAndDb(async (config, db) => {
     const { graph } = services(config);
@@ -147,6 +162,9 @@ async function doctor(): Promise<boolean> {
   const fail = (msg: string) => {
     bad(msg);
     healthy = false;
+  };
+  const report = (findings: Finding[]) => {
+    for (const f of findings) (f.level === "ok" ? ok : f.level === "fail" ? fail : note)(f.message);
   };
 
   console.log("Config");
@@ -211,6 +229,12 @@ async function doctor(): Promise<boolean> {
         fail(`OneDrive check failed: ${(e as Error).message}`);
       }
     }
+
+    console.log("Runs and backups");
+    const runs = db.prepare("SELECT started_at, finished_at, errors_json FROM runs ORDER BY id DESC LIMIT 4").all() as { started_at: string; finished_at: string | null; errors_json: string }[];
+    report(checkRuns(runs, (await launchd.status()).loaded, new Date()));
+    const problem = existsSync(p.problem) ? ((JSON.parse(await readFile(p.problem, "utf8")) as { problem?: string }).problem ?? "see Admin") : null;
+    report(checkBackups((await listBackups(p.backups)).map((b) => b.date), localDate(new Date()), problem));
   } finally {
     db.close();
   }
@@ -244,6 +268,15 @@ async function doctor(): Promise<boolean> {
   const sleep = await launchd.systemSleepMinutes();
   if (sleep === 0) ok("the Mac doesn't sleep when idle, so AI work can happen while you're away");
   else if (sleep) fail(`the Mac sleeps after ${sleep} min idle, so AI work will rarely happen. System Settings → Energy → turn on "Prevent automatic sleeping when the display is off"`);
+  report(checkSchedulePaths(existsSync(launchd.PLIST) ? await readFile(launchd.PLIST, "utf8") : null, fileURLToPath(import.meta.url), existsSync));
+
+  console.log("Reader website");
+  report(await checkReader(config.readerUrl, config.microsoft.clientId));
+
+  console.log("Broadsheet Admin (the Mac app)");
+  const adminApp = join(homedir(), "Applications", "Broadsheet Admin.app");
+  if (existsSync(adminApp)) ok(adminApp);
+  else note(`not installed (optional; everything it does is also a command). With Xcode: apps/admin/build.sh`);
 
   console.log(healthy ? "\nAll checks passed." : "\nSome checks need attention (❌ above).");
   return healthy;
@@ -1099,6 +1132,9 @@ try {
     case "folders":
       await folders(has("create"));
       break;
+    case "backfill":
+      await backfillCmd();
+      break;
     case "run":
       await run({ stage: flag("stage"), dryRun: has("dry-run"), force: has("force"), limit: flag("limit") ? Number(flag("limit")) : undefined });
       break;
@@ -1212,6 +1248,9 @@ try {
   login --import-spike      reuse the Phase 0 sign-in instead
   logout                    remove the saved sign-in
   folders [--create]        check (or create/rename) the Outlook section folders
+  backfill [--days 30] [--dry-run]
+                            file the Inbox's older newsletters (first install): through _Add into their
+                            sections' folders, creating their sources, never in the paper
   run                       stage A, publish, then stage B if you're away (what launchd runs)
   run --stage a [--dry-run] file new newsletters, poll feeds, publish
                             (--dry-run shows what would happen, changes nothing)

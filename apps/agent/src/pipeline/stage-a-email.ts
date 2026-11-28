@@ -33,9 +33,9 @@ export type EmailOutcome = {
 export type StageAEmailResult = { outcomes: EmailOutcome[]; counts: Record<string, number> };
 
 export const itemIdFor = (messageId: string) => createHash("sha256").update(messageId).digest("base64url").slice(0, 16);
-const seenKey = (messageId: string) => `mail:${messageId}`;
+export const seenKey = (messageId: string) => `mail:${messageId}`;
 
-function loadSources(db: Db): SourceRow[] {
+export function loadSources(db: Db): SourceRow[] {
   // A newsletter switched to its feed keeps its email match, so emails still sent before you unsubscribe count as it.
   return (db.prepare("SELECT id, match_json, status, fixed_section_id FROM sources WHERE channel = 'email' OR match_json IS NOT NULL").all() as any[]).map((r) => ({
     id: r.id,
@@ -45,7 +45,7 @@ function loadSources(db: Db): SourceRow[] {
   }));
 }
 
-function loadRules(db: Db): RuleRow[] {
+export function loadRules(db: Db): RuleRow[] {
   const rows = db.prepare("SELECT * FROM rules WHERE status = 'active' AND kind IN ('check', 'include')").all() as any[];
   return rows.map((r) =>
     r.kind === "check"
@@ -54,10 +54,26 @@ function loadRules(db: Db): RuleRow[] {
   );
 }
 
-function folderIds(db: Db) {
+export function folderIds(db: Db) {
   const state = (key: string) => (db.prepare("SELECT value FROM agent_state WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   const sections = new Map((db.prepare("SELECT id, name, mail_folder_id FROM sections").all() as any[]).map((s) => [s.id as string, s as { id: string; name: string; mail_folder_id: string | null }]));
   return { sorting: state("folder:_sorting"), add: state("folder:_add"), sections };
+}
+
+/** What the rules look at for one email (classify.ts). */
+export function emailFacts(email: Awaited<ReturnType<typeof parseEmail>>, article: ReturnType<typeof cleanArticle>, from: string, fromAddFolder: boolean) {
+  return {
+    sender: email.from.address || from,
+    senderName: email.from.name,
+    subject: email.subject,
+    listId: email.listId,
+    hasListUnsubscribe: email.hasListUnsubscribe,
+    platform: platformOf(email),
+    text: article.text,
+    wordCount: article.wordCount,
+    links: article.links,
+    fromAddFolder,
+  };
 }
 
 export async function stageAEmail(opts: {
@@ -94,18 +110,7 @@ export async function stageAEmail(opts: {
     try {
       const email = await parseEmail(await mail.mime(m.id));
       const article = cleanArticle(email.html, email.text, { title: email.subject, listPost: email.listPost });
-      const facts = {
-        sender: email.from.address || from,
-        senderName: email.from.name,
-        subject: email.subject,
-        listId: email.listId,
-        hasListUnsubscribe: email.hasListUnsubscribe,
-        platform: platformOf(email),
-        text: article.text,
-        wordCount: article.wordCount,
-        links: article.links,
-        fromAddFolder: fromAdd,
-      };
+      const facts = emailFacts(email, article, from, fromAdd);
 
       let source = matchSource(facts, sources);
       let created: ReturnType<typeof newSourceFor> | null = null;

@@ -46,6 +46,7 @@ import { acquireLock, keepAwakeWhileRunning, LOG_FILE, rotateLogs } from "./hous
 import * as launchd from "./launchd.ts";
 import { alertAfterRun, notify } from "./alerts.ts";
 import { aiCheck, lastReport, saveReport } from "./ai/check.ts";
+import { managerChoice, withManagerChoice } from "./ai/local-ai-manager.ts";
 
 const p = paths();
 /** Which item Gemma is on, while it works; Admin's menu bar reads it. */
@@ -70,8 +71,8 @@ async function withConfigAndDb<T>(fn: (config: Config, db: Db) => Promise<T>): P
   const db = openDb(p.db);
   try {
     syncConfig(db, file);
-    // Settings changed in Admin win over the file (docs/phase-3.md A6).
-    const config = withSettings(file, db);
+    // Settings changed in Admin win over the file (docs/phase-3.md A6); the model chosen in Local AI Manager wins over both.
+    const config = withManagerChoice(withSettings(file, db));
     return await fn(config, db);
   } finally {
     db.close();
@@ -142,6 +143,8 @@ async function aiCheckCmd(): Promise<boolean> {
   try {
     return await withConfigAndDb(async (config) => {
       const model = flag("model") ?? config.ai.model;
+      const chosen = flag("model") ? null : managerChoice();
+      if (chosen) console.log(`Model ${model}, chosen by ${chosen.from}.`);
       const status = await ollamaStatus(config.ai.baseUrl, model);
       if (!status.running) {
         bad(`Ollama isn't reachable at ${config.ai.baseUrl} (${status.error}). Start it with: brew services start ollama`);
@@ -287,6 +290,7 @@ async function doctor(): Promise<boolean> {
   }
 
   console.log("Ollama");
+  config = withManagerChoice(config);
   const o = await ollamaStatus(config.ai.baseUrl, config.ai.model);
   if (!o.running) fail(`not reachable at ${config.ai.baseUrl} (${o.error}). Start it with: brew services start ollama`);
   else {
@@ -939,6 +943,8 @@ async function setCmd(key: string | undefined, value: string | undefined) {
     }
     setSetting(db, key, v);
     console.log(`${SETTINGS[key].label}: ${JSON.stringify(v)}. It applies from the next run.`);
+    const chosen = key === "ai.model" ? managerChoice() : null;
+    if (chosen) console.log(`Note: ${chosen.from} has chosen ${chosen.model} for The Broadsheet, and that wins over this setting. Change it there.`);
   } finally {
     db.close();
   }

@@ -45,6 +45,7 @@ import { OllamaProvider, ollamaStatus } from "./ai/ollama.ts";
 import { acquireLock, keepAwakeWhileRunning, LOG_FILE, rotateLogs } from "./housekeeping.ts";
 import * as launchd from "./launchd.ts";
 import { alertAfterRun, notify } from "./alerts.ts";
+import { aiCheck, lastReport, saveReport } from "./ai/check.ts";
 
 const p = paths();
 /** Which item Gemma is on, while it works; Admin's menu bar reads it. */
@@ -128,6 +129,51 @@ function printFolders(r: FolderReport) {
     if (f.status === "ok") ok(label);
     else if (f.status === "rename") bad(`${r.root.name}/${f.currentName} should be renamed to "${f.name}"`);
     else bad(`${label} is missing`);
+  }
+}
+
+/** After updating Ollama or the model: the agent's own prompts against the live model, on made-up samples. */
+async function aiCheckCmd(): Promise<boolean> {
+  const release = await acquireLock(join(p.home, "run.lock"));
+  if (!release) {
+    console.log("A run is working right now; try again in a few minutes.");
+    return false;
+  }
+  try {
+    return await withConfigAndDb(async (config) => {
+      const model = flag("model") ?? config.ai.model;
+      const status = await ollamaStatus(config.ai.baseUrl, model);
+      if (!status.running) {
+        bad(`Ollama isn't reachable at ${config.ai.baseUrl} (${status.error}). Start it with: brew services start ollama`);
+        return false;
+      }
+      if (!status.hasModel) {
+        bad(`${model} isn't installed. Run: ollama pull ${model}`);
+        return false;
+      }
+      const tags = (await (await fetch(new URL("/api/tags", config.ai.baseUrl))).json()) as { models: { name: string; digest?: string }[] };
+      const digest = tags.models.find((m) => m.name === model || m.name === `${model}:latest`)?.digest ?? null;
+      const llm = new OllamaProvider({ baseUrl: config.ai.baseUrl, model, numCtx: config.ai.numCtx, temperature: config.ai.temperature });
+      const previous = await lastReport(p.eval, model);
+      console.log(`Checking ${model} on Ollama ${status.version} with made-up samples (a few minutes; it loads the model, about 9 GB)…`);
+      const icon = { ok: "✅", warn: "⚠️ ", fail: "❌" } as const;
+      const report = await aiCheck({
+        llm, model, numCtx: config.ai.numCtx, previous,
+        server: { version: status.version, digest, loadedBefore: status.loaded },
+        onLine: (l) => console.log(`  ${icon[l.level]} ${l.name}: ${l.message}${l.seconds !== undefined ? ` (${l.seconds.toFixed(1)} s)` : ""}`),
+      });
+      await saveReport(p.eval, report);
+      const fails = report.lines.filter((l) => l.level === "fail").length;
+      const warns = report.lines.filter((l) => l.level === "warn").length;
+      console.log(
+        fails ? `\n${fails} check(s) failed: the agent may not work properly with this version. Ollama's log: /opt/homebrew/var/log/ollama.log`
+        : warns ? `\nWorking, with ${warns} questionable judgment(s). If they persist, compare models on your own newsletters: broadsheet eval`
+        : "\nAll checks passed.",
+      );
+      return fails === 0;
+    });
+  } finally {
+    await release();
   }
 }
 
@@ -1254,6 +1300,9 @@ try {
     case "doctor":
       process.exitCode = (await doctor()) ? 0 : 1;
       break;
+    case "ai-check":
+      process.exitCode = (await aiCheckCmd()) ? 0 : 1;
+      break;
     case "install":
       await installSchedule();
       break;
@@ -1333,6 +1382,7 @@ try {
   uninstall                 stop running it in the background
   status                    is it scheduled, and what did the last runs do
   doctor                    check everything the agent needs
+  ai-check [--model <name>] after updating Ollama or the model: the agent's own prompts on made-up samples
   paths                     show where the agent keeps its files`);
       if (cmd) process.exitCode = 1;
   }

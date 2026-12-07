@@ -67,7 +67,7 @@ function setup() {
     };
     return { llm, asked };
   };
-  const runB = (llm: LlmProvider) => stageB({ db, config, llm, mail, contentDir, sampleActivity: async () => away });
+  const runB = (llm: LlmProvider) => stageB({ db, config, llm, mail, contentDir, sampleActivity: async () => away, now: NOW });
   const rulesFile = () => RulesFile.parse(buildRulesFile(db, config, NOW));
   return { db, send, gemma, runB, moves, rulesFile };
 }

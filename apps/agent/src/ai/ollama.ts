@@ -29,6 +29,11 @@ export async function ollamaStatus(baseUrl: string, model: string, doFetch: type
 
 // ---- The provider -------------------------------------------------------------------------------------
 
+/** How long the model stays loaded after each request of a batch. */
+const KEEP_ALIVE_MINUTES = 5;
+/** An expiry this much later than our own request explains means another app has used the model since. */
+const OTHERS_MARGIN_MS = 60_000;
+
 export class OllamaProvider implements LlmProvider {
   readonly id: string;
   private readonly baseUrl: string;
@@ -36,6 +41,10 @@ export class OllamaProvider implements LlmProvider {
   private readonly numCtx: number;
   private readonly temperature: number;
   private readonly doFetch: typeof fetch;
+  /** When the model would expire after this provider's last request (keep_alive below), if it made one. */
+  private ourExpiry: number | null = null;
+  /** Another app asked Ollama to keep the model longer than this provider does. */
+  private othersKeepIt = false;
 
   constructor(opts: { baseUrl: string; model: string; numCtx: number; temperature: number; doFetch?: typeof fetch }) {
     this.baseUrl = opts.baseUrl;
@@ -58,6 +67,14 @@ export class OllamaProvider implements LlmProvider {
   }
 
   async chat(messages: ChatMessage[], opts: { numCtx?: number } = {}): Promise<ChatResult> {
+    // Each request resets how long Ollama keeps the model. If another app asked for longer, keep its time rather
+    // than cutting it short to ours.
+    let keepMs = KEEP_ALIVE_MINUTES * 60_000;
+    const theirs = await this.expiresAt().catch(() => null);
+    if (theirs !== null && theirs - Date.now() > keepMs + OTHERS_MARGIN_MS) {
+      keepMs = theirs - Date.now();
+      this.othersKeepIt = true;
+    }
     const started = performance.now();
     const r = await this.post(
       "/api/chat",
@@ -66,11 +83,12 @@ export class OllamaProvider implements LlmProvider {
         messages,
         stream: false,
         think: false, // Phase 0: thinking was 2–6× slower with no better results
-        keep_alive: "5m", // stays loaded between items of a batch; unloaded at the end
+        keep_alive: `${Math.ceil(keepMs / 1000)}s`, // stays loaded between items of a batch; unloaded at the end
         options: { num_ctx: opts.numCtx ?? this.numCtx, temperature: this.temperature },
       },
       10 * 60_000,
     );
+    this.ourExpiry = Date.now() + keepMs;
     return {
       text: r.message?.content ?? "",
       promptTokens: r.prompt_eval_count ?? 0,
@@ -79,13 +97,35 @@ export class OllamaProvider implements LlmProvider {
     };
   }
 
+  /** When Ollama will unload this model (ms), or null if it isn't loaded. */
+  private async expiresAt(): Promise<number | null> {
+    const res = await this.doFetch(new URL("/api/ps", this.baseUrl), { signal: AbortSignal.timeout(5000) });
+    const ps = (await res.json()) as { models: { name: string; expires_at?: string }[] };
+    const m = ps.models.find((x) => x.name === this.model || x.name === `${this.model}:latest`);
+    const t = m?.expires_at ? Date.parse(m.expires_at) : NaN;
+    return m && Number.isFinite(t) ? t : null;
+  }
+
   async isLoaded(): Promise<boolean> {
     const res = await this.doFetch(new URL("/api/ps", this.baseUrl), { signal: AbortSignal.timeout(5000) });
     const ps = (await res.json()) as { models: { name: string }[] };
     return ps.models.some((m) => m.name === this.model || m.name === `${this.model}:latest`);
   }
 
-  async unload(): Promise<void> {
+  /**
+   * Other apps on this Mac may use the same model. If one has used it since this provider's last request, Ollama
+   * expires it later than that request asked for: then it's left for that app (which would otherwise have to wait
+   * for it to load again), and Ollama unloads it when that app's keep-alive runs out.
+   */
+  async unload(): Promise<boolean> {
+    const res = await this.doFetch(new URL("/api/ps", this.baseUrl), { signal: AbortSignal.timeout(5000) });
+    const ps = (await res.json()) as { models: { name: string; expires_at?: string }[] };
+    const mine = ps.models.find((m) => m.name === this.model || m.name === `${this.model}:latest`);
+    if (!mine) return true; // already gone
+    const expires = mine.expires_at ? Date.parse(mine.expires_at) : NaN;
+    if (this.othersKeepIt) return false;
+    if (this.ourExpiry !== null && Number.isFinite(expires) && expires > this.ourExpiry + OTHERS_MARGIN_MS) return false;
     await this.post("/api/generate", { model: this.model, keep_alive: 0 }, 60_000);
+    return true;
   }
 }

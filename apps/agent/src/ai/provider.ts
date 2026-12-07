@@ -16,6 +16,6 @@ export interface LlmProvider {
   chat(messages: ChatMessage[], opts?: { numCtx?: number }): Promise<ChatResult>;
   /** Is the model already in memory (someone else is using it)? */
   isLoaded(): Promise<boolean>;
-  /** Free the model's memory now. */
-  unload(): Promise<void>;
+  /** Free the model's memory now, unless another app is using it. false: left loaded for that app. */
+  unload(): Promise<boolean | void>;
 }

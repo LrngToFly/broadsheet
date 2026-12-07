@@ -36,6 +36,8 @@ export async function stageB(opts: {
   log?: (line: string) => void;
   /** Which item Gemma is on (for Admin's "Working (3 of 12)"). */
   onProgress?: (n: number, total: number, title: string) => void;
+  /** The time to judge "the last few days" by (tests); the real time otherwise. */
+  now?: Date;
 }): Promise<StageBResult> {
   const { db, config, llm, mail } = opts;
   const log = opts.log ?? (() => {});
@@ -253,7 +255,8 @@ export async function stageB(opts: {
 
     // Rules: draft suggestions from what you hid or typed, and redraft rules you reworded.
     if (!result.deferred) {
-      const cutoff = new Date(Date.now() - config.retention.days * 86_400_000).toISOString();
+      const nowMs = (opts.now ?? new Date()).getTime();
+      const cutoff = new Date(nowMs - config.retention.days * 86_400_000).toISOString();
       for (const q of pendingRequests(db)) {
         const again = await mayRun();
         if (!again.ok) {
@@ -264,7 +267,7 @@ export async function stageB(opts: {
         const label = q.kind === "typed" ? `your rule "${q.text}"` : q.kind === "edit" ? `your rewording "${q.text}"` : "an item you hid";
         log(`Gemma is drafting a rule from ${label}`);
         try {
-          const line = await draftOne(db, q, { llm, contentDir: opts.contentDir, cutoff, now: new Date().toISOString() });
+          const line = await draftOne(db, q, { llm, contentDir: opts.contentDir, cutoff, now: new Date(nowMs).toISOString() });
           result.outcomes.push({ title: `Rule from ${label}`, result: line, seconds: (Date.now() - started) / 1000 });
         } catch (e) {
           db.prepare("UPDATE rule_requests SET attempts = attempts + 1, status = CASE WHEN attempts + 1 >= 3 THEN 'failed' ELSE 'pending' END, error = ?, updated_at = ? WHERE id = ?")
@@ -274,11 +277,8 @@ export async function stageB(opts: {
       }
     }
   } finally {
-    // Give the memory back, unless the model was already loaded for someone else.
-    if (!wasLoaded) {
-      await llm.unload().catch(() => {});
-      result.unloaded = true;
-    }
+    // Give the memory back, unless the model was already loaded for someone else, or another app has used it since.
+    if (!wasLoaded) result.unloaded = (await llm.unload().catch(() => false)) !== false;
   }
   result.pendingLeft = pendingCount();
   return result;

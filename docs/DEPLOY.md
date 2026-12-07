@@ -103,6 +103,18 @@ Then make it yours:
 - **Sections:** Admin's Sections page renames, adds or removes them; the Outlook folders follow.
 - **Newsletters:** Admin's Sources page sets a newsletter's section, splits roundups into briefs, pins one you always want, or turns one off.
 
+## After updating Ollama or the model
+
+Run the AI check (a few minutes):
+
+```bash
+pnpm ai-check
+```
+
+It runs the agent's own prompts against the live model on made-up sample articles (none of your mail) and checks what the agent depends on: that long newsletters reach the model whole, that summaries come back in the right form with sensible sections, that a sales email is recognised and a plain-English rule applied, that same-story matching works, the speed against the last check, and that the model is unloaded afterwards. A ❌ means the agent may not work with this version; a ⚠️ is a questionable judgment, worth a closer look with `pnpm agent eval` (which compares models on your own newsletters) if it keeps happening. Each check is kept in `~/Library/Application Support/Broadsheet/eval/ai-checks.jsonl`, and the next one says what changed (the Ollama version, the model's files). `--model <name>` tries another model before you switch to it.
+
+**Other apps using Ollama:** the agent shares the model with them. If another app has asked Ollama to keep the model loaded longer than the agent's 5 minutes, the agent keeps that app's time rather than cutting it short, and leaves the model loaded when it's done; otherwise it unloads the model after its work, unless another app has used it since. Use the same model name (`gemma4:12b`) in each app, so only one copy is in memory.
+
 ## If something's wrong
 
 - `pnpm agent doctor` checks everything and says what to fix: sign-in, the Outlook folders, OneDrive, Ollama and the model, the schedule (and whether it still points at this folder), recent runs and backups, and your reader site (that it's up, was built with your client ID, and has its sign-in page).

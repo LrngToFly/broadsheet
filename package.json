@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "pnpm -r --filter './packages/*' --filter './apps/*' run typecheck",
     "test": "vitest run",
-    "agent": "node apps/agent/src/cli.ts"
+    "agent": "node apps/agent/src/cli.ts",
+    "ai-check": "node apps/agent/src/cli.ts ai-check"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

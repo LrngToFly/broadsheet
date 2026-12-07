@@ -104,6 +104,7 @@ pnpm typecheck
 apps/admin/build.sh --test   # Broadsheet Admin's tests (Swift Testing)
 apps/admin/build.sh          # build and install Broadsheet Admin
 pnpm agent doctor            # check the whole setup and say what to fix
+pnpm ai-check                # after updating Ollama or the model: the agent's prompts on made-up samples
 pnpm agent run               # what the schedule runs every 15 minutes
 ```
 

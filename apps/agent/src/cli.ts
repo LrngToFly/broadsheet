@@ -135,6 +135,7 @@ function printFolders(r: FolderReport) {
 
 /** After updating Ollama or the model: the agent's own prompts against the live model, on made-up samples. */
 async function aiCheckCmd(): Promise<boolean> {
+  process.env.LOCAL_AI_USAGE = "off"; // made-up samples aren't usage worth recording
   const release = await acquireLock(join(p.home, "run.lock"));
   if (!release) {
     console.log("A run is working right now; try again in a few minutes.");
@@ -1113,6 +1114,7 @@ async function pause(arg: string | undefined) {
 
 /** Compare models on saved newsletters (P6). */
 async function evalCmd(sub: string | undefined, o: { count?: number; model?: string; against?: string; limit?: number; rerun: boolean; open: boolean }) {
+  process.env.LOCAL_AI_USAGE = "off"; // comparing models isn't the agent's own usage
   await withConfigAndDb(async (config, db) => {
     if (sub === "save") {
       const set = await saveSet(db, p.content, p.eval, o.count ?? 20);

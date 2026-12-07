@@ -1,5 +1,6 @@
 // The local Ollama server: a health check for doctor, and the LlmProvider the agent uses.
 import type { ChatMessage, ChatResult, LlmProvider } from "./provider.ts";
+import { recordUsage } from "./local-ai-manager.ts";
 
 export type OllamaStatus =
   | { running: false; error: string }
@@ -89,6 +90,7 @@ export class OllamaProvider implements LlmProvider {
       10 * 60_000,
     );
     this.ourExpiry = Date.now() + keepMs;
+    recordUsage(this.model, opts.numCtx ?? this.numCtx, r); // only while recording is on in Local AI Manager
     return {
       text: r.message?.content ?? "",
       promptTokens: r.prompt_eval_count ?? 0,

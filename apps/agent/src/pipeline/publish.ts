@@ -34,6 +34,13 @@ export type AgentStatus = {
 
 const WORDS_PER_MINUTE = 230;
 
+/**
+ * Where an item's article goes in the App Folder: items/<id>.html. OneDrive refuses any name containing "_vti_"
+ * (reserved by SharePoint, in any letter case), which a base64url id can contain by chance; there the last "_"
+ * becomes "~", which ids never use, so no two ids share a name. Every other id keeps its old name.
+ */
+export const itemContentPath = (id: string) => `items/${id.replace(/_(vti)_/gi, "_$1~")}.html`;
+
 export async function publish(opts: {
   db: Db;
   appFolder: AppFolderPort;
@@ -79,7 +86,7 @@ export async function publish(opts: {
         uploaded.add(img.path);
         result.uploadedImages++;
       }
-      await appFolder.put(`items/${r.id}.html`, cached.html, "text/html; charset=utf-8");
+      await appFolder.put(itemContentPath(r.id), cached.html, "text/html; charset=utf-8");
       db.prepare("UPDATE items SET content_published = 1, image = ?, images_json = ? WHERE id = ?").run(cached.hero, JSON.stringify(cached.images.map((i) => i.path)), r.id);
       r.image = cached.hero;
     } catch (e) {
@@ -117,12 +124,12 @@ export async function publish(opts: {
         now, config, learned,
       ),
       image: r.image,
-      content: `items/${r.id}.html`,
+      content: itemContentPath(r.id),
       rating: r.rating ?? null,
       saved: Boolean(r.saved),
       sectionByYou: r.section_source === "user",
       kind: r.kind === "brief" ? "brief" : "article",
-      newsletter: r.parent_id && newsletterReady.has(r.parent_id) ? { title: r.newsletter_title, content: `items/${r.parent_id}.html` } : null,
+      newsletter: r.parent_id && newsletterReady.has(r.parent_id) ? { title: r.newsletter_title, content: itemContentPath(r.parent_id) } : null,
       alsoIn: [],
       read: Boolean(r.read_at),
       pinned: false, // set below for newsletters you always want shown
@@ -325,7 +332,7 @@ async function prune(db: Db, appFolder: AppFolderPort, contentDir: string, cutof
     .all(cutoff, sortingFolder(db)) as { id: string; content_published: number }[];
   for (const e of expired) {
     try {
-      if (e.content_published && appFolder.delete) await appFolder.delete(`items/${e.id}.html`);
+      if (e.content_published && appFolder.delete) await appFolder.delete(itemContentPath(e.id));
       await rm(join(contentDir, e.id), { recursive: true, force: true });
       db.prepare("DELETE FROM items WHERE id = ?").run(e.id);
       result.pruned++;

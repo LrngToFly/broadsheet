@@ -67,7 +67,7 @@ export class OllamaProvider implements LlmProvider {
     return res.json();
   }
 
-  async chat(messages: ChatMessage[], opts: { numCtx?: number } = {}): Promise<ChatResult> {
+  async chat(messages: ChatMessage[], opts: { numCtx?: number; maxTokens?: number } = {}): Promise<ChatResult> {
     // Each request resets how long Ollama keeps the model. If another app asked for longer, keep its time rather
     // than cutting it short to ours.
     let keepMs = KEEP_ALIVE_MINUTES * 60_000;
@@ -85,7 +85,7 @@ export class OllamaProvider implements LlmProvider {
         stream: false,
         think: false, // Phase 0: thinking was 2–6× slower with no better results
         keep_alive: `${Math.ceil(keepMs / 1000)}s`, // stays loaded between items of a batch; unloaded at the end
-        options: { num_ctx: opts.numCtx ?? this.numCtx, temperature: this.temperature },
+        options: { num_ctx: opts.numCtx ?? this.numCtx, temperature: this.temperature, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}) },
       },
       10 * 60_000,
     );

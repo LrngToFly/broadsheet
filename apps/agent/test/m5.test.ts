@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Config } from "@broadsheet/shared";
-import { buildMessages, enrich, maxArticleChars } from "../src/ai/enrich.ts";
+import { buildMessages, enrich, estimateTokens, MAX_REPLY_TOKENS, REPLY_RESERVE_TOKENS } from "../src/ai/enrich.ts";
+import { OllamaProvider } from "../src/ai/ollama.ts";
 import type { ChatMessage, LlmProvider } from "../src/ai/provider.ts";
 import { stageB } from "../src/pipeline/stage-b.ts";
 import { score } from "../src/pipeline/ranking.ts";
@@ -55,9 +56,73 @@ describe("asking Gemma", () => {
     expect(messages[0]!.content).toContain("- gardening: Gardening");
     expect(messages[0]!.content).toContain("- no-course-ads: Hide course ads.");
     expect(messages[0]!.content).toContain("Likes gardening.");
-    const long = buildMessages({ ...item, text: "x".repeat(maxArticleChars(16384) + 10) }, ctx);
+    const long = buildMessages({ ...item, text: "Tomatoes ripen late. ".repeat(5000) }, ctx);
     expect(long.truncated).toBe(true);
     expect(long.messages[1]!.content).toContain("cut for length");
+    expect(buildMessages(item, ctx).truncated).toBe(false);
+  });
+
+  // Made-up newsletters (2026-12-14): the old cut kept (num_ctx - 3000) * 3 characters, assuming 3 per token. A
+  // table of numbers is nearer 2 (each digit and separator is a token), and one ran to 22,678 tokens of a 16,384 context.
+  const table = Array.from({ length: 1500 }, (_, n) => `| 2026-${String((n % 12) + 1).padStart(2, "0")}-14 | ${(1000 + n * 7.31).toFixed(2)} | ${((n % 9) - 4.5).toFixed(2)}% | ${n * 13} |`).join("\n");
+  const prose = "The council met on a wet Tuesday evening and argued, at some length, about whether the old library should become a garden. ".repeat(600);
+  const promptTokens = (messages: ChatMessage[]) => messages.reduce((n, m) => n + estimateTokens(m.content), 0) + 50;
+
+  it("cuts a long table of numbers to fit the context with room for the reply, where the old cut overflowed", () => {
+    expect(table.length).toBeGreaterThan(60_000);
+    const oldCut = table.slice(0, (16384 - 3000) * 3);
+    expect(estimateTokens(oldCut)).toBeGreaterThan(16384); // the old cut alone was over the whole context
+
+    const { messages, truncated } = buildMessages({ ...item, text: table }, ctx);
+    expect(truncated).toBe(true);
+    expect(promptTokens(messages) + REPLY_RESERVE_TOKENS).toBeLessThanOrEqual(16384);
+    expect(messages[1]!.content.length).toBeLessThan(oldCut.length); // fewer characters than before
+  });
+
+  it("still reads at least as much prose as before", () => {
+    const { messages, truncated } = buildMessages({ ...item, text: prose }, ctx);
+    expect(truncated).toBe(true);
+    expect(promptTokens(messages) + REPLY_RESERVE_TOKENS).toBeLessThanOrEqual(16384);
+    expect(messages[1]!.content.length).toBeGreaterThan((16384 - 3000) * 3);
+  });
+
+  it("keeps the retry, with the longest reply sent back, inside the context, and caps the reply", async () => {
+    const opts: unknown[] = [];
+    const asked: ChatMessage[][] = [];
+    const longBadReply = "x".repeat(Math.floor(MAX_REPLY_TOKENS * 3.5)); // as long as num_predict lets a reply be
+    const script = [longBadReply, reply()];
+    const llm: LlmProvider = {
+      id: "fake",
+      chat: async (m, o) => (asked.push(structuredClone(m)), opts.push(o), { text: script.shift()!, promptTokens: 100, outputTokens: 50, seconds: 1 }),
+      isLoaded: async () => false,
+      unload: async () => {},
+    };
+    const r = await enrich(llm, { ...item, text: table }, ctx);
+    expect(r).toMatchObject({ ok: true, attempts: 2, truncated: true });
+    expect(promptTokens(asked[1]!) + MAX_REPLY_TOKENS).toBeLessThanOrEqual(16384);
+    expect(opts).toEqual([{ numCtx: 16384, maxTokens: MAX_REPLY_TOKENS }, { numCtx: 16384, maxTokens: MAX_REPLY_TOKENS }]);
+  });
+
+  it("estimates digits, punctuation and CJK text at about a token a character, and prose at about four characters", () => {
+    expect(estimateTokens("1234567890")).toBe(10);
+    expect(estimateTokens("東京都の天気")).toBe(6);
+    const words = estimateTokens(prose);
+    expect(prose.length / words).toBeGreaterThan(3);
+    expect(prose.length / words).toBeLessThan(4);
+  });
+
+  it("asks Ollama for at most maxTokens of reply (num_predict)", async () => {
+    const bodies: any[] = [];
+    const doFetch = (async (input: string | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === "/api/chat") bodies.push(JSON.parse(String(init!.body)));
+      return new Response(JSON.stringify(path === "/api/ps" ? { models: [] } : { message: { content: "{}" }, prompt_eval_count: 1, eval_count: 1 }));
+    }) as typeof fetch;
+    const o = new OllamaProvider({ baseUrl: "http://127.0.0.1:11434", model: "gemma", numCtx: 16384, temperature: 0.2, doFetch });
+    await o.chat([{ role: "user", content: "hi" }], { maxTokens: 1024 });
+    await o.chat([{ role: "user", content: "hi" }]);
+    expect(bodies[0].options).toEqual({ num_ctx: 16384, temperature: 0.2, num_predict: 1024 });
+    expect(bodies[1].options).toEqual({ num_ctx: 16384, temperature: 0.2 });
   });
 
   it("accepts a code-fenced reply, and retries once with the problem when the reply is wrong", async () => {
@@ -113,6 +178,23 @@ describe("Stage B", () => {
       section_id: "gardening", section_source: "ai", ai_status: "done", interest: 80, model: "fake:model",
     });
     expect(f.unloads()).toBe(1);
+  });
+
+  it("logs a warning with numbers only when Ollama counted more tokens than the context", async () => {
+    const { db, contentDir, mail } = setup();
+    const lines: string[] = [];
+    const llm: LlmProvider = {
+      id: "fake",
+      chat: async () => ({ text: reply(), promptTokens: 16200, outputTokens: 300, seconds: 1 }),
+      isLoaded: async () => false,
+      unload: async () => {},
+    };
+    await stageB({ db, config, llm, mail, contentDir, sampleActivity: async () => away, log: (l) => lines.push(l) });
+    const warnings = lines.filter((l) => l.startsWith("WARN"));
+    expect(warnings).toEqual([
+      "WARN the model used 16500 tokens of a 16384-token context: the token estimate in ai/enrich.ts was too low for this item",
+      "WARN the model used 16500 tokens of a 16384-token context: the token estimate in ai/enrich.ts was too low for this item",
+    ]);
   });
 
   it("stops after the current item when you come back, and leaves a model it didn't load", async () => {

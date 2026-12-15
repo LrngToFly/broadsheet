@@ -150,7 +150,12 @@ export async function stageB(opts: {
       const piece = it.parent_id ? { kind: it.kind as "brief" | "article", newsletter: it.newsletter_title ?? it.source_name } : null;
       const r = await enrich(llm, { title: it.title, source: it.source_name, author: it.author, text, fixedSection: fixed, piece }, {
         sections, instructionRules, sourceId: it.source_id, readerProfile, numCtx: config.ai.numCtx,
-      }).catch((e: Error) => ({ ok: false as const, error: e.message, attempts: 1, seconds: 0 }));
+      }).catch((e: Error) => ({ ok: false as const, error: e.message, attempts: 1, seconds: 0, contextUsed: 0 }));
+      // The article is cut to fit num_ctx by an estimate (ai/enrich.ts); say so when Ollama counted more, so the
+      // estimate can be tuned. Numbers only.
+      if (r.contextUsed && r.contextUsed > config.ai.numCtx) {
+        log(`WARN the model used ${r.contextUsed} tokens of a ${config.ai.numCtx}-token context: the token estimate in ai/enrich.ts was too low for this item`);
+      }
 
       if (!r.ok) {
         const attempts = it.ai_attempts + 1;

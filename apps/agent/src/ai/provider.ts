@@ -13,7 +13,8 @@ export type ChatResult = {
 export interface LlmProvider {
   /** e.g. "ollama:gemma4:12b", recorded on each item. */
   readonly id: string;
-  chat(messages: ChatMessage[], opts?: { numCtx?: number }): Promise<ChatResult>;
+  /** numCtx: the context to ask for; maxTokens: the longest reply wanted (num_predict). */
+  chat(messages: ChatMessage[], opts?: { numCtx?: number; maxTokens?: number }): Promise<ChatResult>;
   /** Is the model already in memory (someone else is using it)? */
   isLoaded(): Promise<boolean>;
   /** Free the model's memory now, unless another app is using it. false: left loaded for that app. */

@@ -76,11 +76,11 @@ describe("the first-install scan (broadsheet backfill)", () => {
     expect(t.moves).toEqual([["old2", "ADD"], ["old1", "ADD"]]);
 
     const a = await stageAEmail({ mail: t.mail, db: t.db, config: t.config, contentDir: mkdtempSync(join(tmpdir(), "bs-backfill-")), dryRun: false, now: NOW });
-    const older = a.outcomes.filter((o) => o.subject !== "This week in the garden");
+    const older = a.outcomes.filter((o) => ["Bulbs to plant now", "Late tomatoes"].includes(o.subject));
     expect(older.map((o) => o.destination)).toEqual(["_Sorting (older than 4 days: filed, not in the paper)", "_Sorting (older than 4 days: filed, not in the paper)"]);
     expect(t.db.prepare("SELECT count(*) n FROM sources WHERE channel = 'email'").get()).toEqual({ n: 1 }); // one newsletter, one source
-    // Done: a second scan moves nothing more (the receipt is looked at again, and stays).
-    expect(await backfill({ mail: t.mail, db: t.db, config: t.config, days: 30, now: NOW, dryRun: false })).toMatchObject({ considered: 1, moved: 0, left: 1 });
+    // Done: a second scan finds nothing (the run looked at the receipt too, and left it).
+    expect(await backfill({ mail: t.mail, db: t.db, config: t.config, days: 30, now: NOW, dryRun: false })).toMatchObject({ considered: 0, moved: 0 });
   });
 
   it("takes 1 to 365 days, and has nothing to do inside the regular runs' window", async () => {

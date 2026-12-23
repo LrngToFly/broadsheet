@@ -89,7 +89,7 @@ export async function stageB(opts: {
     )
     .all(trickle ? 1 : (opts.limit ?? 1000)) as any[];
 
-  const paperCutoff = new Date(Date.now() - config.retention.days * 86_400_000); // older mail (dropped into _Add) is only filed
+  const paperCutoff = new Date(Date.now() - config.retention.days * 86_400_000); // older mail is only filed
 
   /** Once every piece of a split newsletter is read, its email is filed where most of its pieces landed. */
   const fileNewsletter = async (parentId: string): Promise<string> => {

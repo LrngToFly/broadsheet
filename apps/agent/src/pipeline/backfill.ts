@@ -1,6 +1,6 @@
-// The first-install scan (docs/phase-4.md S4; PLAN.md §12 question 11). A newsletter account that's been in use
-// already has older newsletters in its Inbox, which the regular runs never look at (they read only the last few
-// days). `broadsheet backfill --days N` decides about each of those with the same rules as the regular runs, and
+// Filing older newsletters on demand (docs/phase-4.md S4; PLAN.md §12 question 11). In a newsletter account the regular
+// runs do this by themselves, a batch at a time (stage-a-email.ts). In a shared mailbox they read only the last few
+// days, so older newsletters wait for this; --dry-run is also a preview in either. `broadsheet backfill --days N` decides about each of those with the same rules as the regular runs, and
 // moves the newsletters into _Add. From there the regular runs file each into its section's folder (a fixed section
 // straight away, otherwise once Gemma has picked one) and create its source, but never put it in the paper:
 // mail in _Add older than the window is filed, not shown. Account mail and anything a rule skips stays in the Inbox.

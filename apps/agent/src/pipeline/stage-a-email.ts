@@ -76,6 +76,39 @@ export function emailFacts(email: Awaited<ReturnType<typeof parseEmail>>, articl
   };
 }
 
+/** Older Inbox mail handled per run: a big pile (from Junk, or a new install) is filed over several runs. */
+export const OLDER_PER_RUN = 50;
+const olderFailedKey = (id: string) => `older-failed:${id}`;
+
+/**
+ * Inbox mail that's past the paper's window but was never looked at: moved in from Junk, say, or it arrived while the
+ * Mac was off. It's filed like the rest, just not shown. Newest first, a batch per run. One that failed waits a day
+ * before it's tried again: unlike new mail it never ages out, so it would otherwise fail every run.
+ */
+function olderUnseen(db: Db, inbox: MessageSummary[], since: Date, now: Date, isSeen: (id: string) => boolean): MessageSummary[] {
+  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+  const failedLately = (id: string) => {
+    const at = (db.prepare("SELECT value FROM agent_state WHERE key = ?").get(olderFailedKey(id)) as { value: string } | undefined)?.value;
+    return Boolean(at && at > dayAgo);
+  };
+  return inbox
+    .filter((m) => m.internetMessageId && new Date(m.receivedDateTime) < since && !isSeen(m.internetMessageId) && !failedLately(m.id))
+    .sort((a, b) => b.receivedDateTime.localeCompare(a.receivedDateTime))
+    .slice(0, OLDER_PER_RUN);
+}
+
+/**
+ * "Seen" is forgotten after 90 days (publish.ts). Renew it for mail that's still in the Inbox, so what was left there,
+ * or what you dragged back, isn't taken for unseen older mail one day.
+ */
+function keepSeen(db: Db, inbox: MessageSummary[], now: Date): void {
+  const monthAgo = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const renew = db.prepare("UPDATE seen SET first_seen_at = ? WHERE key = ? AND first_seen_at < ?");
+  transaction(db, () => {
+    for (const m of inbox) if (m.internetMessageId) renew.run(now.toISOString(), seenKey(m.internetMessageId), monthAgo);
+  });
+}
+
 export async function stageAEmail(opts: {
   mail: MailPort;
   db: Db;
@@ -95,11 +128,15 @@ export async function stageAEmail(opts: {
   const since = new Date(now.getTime() - config.retention.days * 24 * 3600 * 1000);
   const isSeen = (messageId: string) => Boolean(db.prepare("SELECT 1 FROM seen WHERE key = ?").get(seenKey(messageId)));
 
-  const inbox = await mail.list("inbox", since);
-  await repairStranded(db, mail, inbox, opts.contentDir, isSeen, opts.log);
+  // The newsletter account's whole Inbox, so older newsletters are filed too. A shared mailbox can hold years of
+  // personal mail, so there only the paper's window is read (`broadsheet backfill` does the rest, when you ask).
+  const inbox = await mail.list("inbox", config.mailbox.mode === "dedicated" ? undefined : since);
+  if (!dryRun) keepSeen(db, inbox, now);
+  await repairStranded(db, mail, inbox, opts.contentDir, isSeen, opts.log, now);
   const queue: { m: MessageSummary; fromAdd: boolean }[] = [
     ...(await mail.list(folders.add)).map((m) => ({ m, fromAdd: true })),
-    ...inbox.filter((m) => !isSeen(m.internetMessageId)).map((m) => ({ m, fromAdd: false })),
+    ...inbox.filter((m) => new Date(m.receivedDateTime) >= since && !isSeen(m.internetMessageId)).map((m) => ({ m, fromAdd: false })),
+    ...olderUnseen(db, inbox, since, now, isSeen).map((m) => ({ m, fromAdd: false })),
   ];
 
   const outcomes: EmailOutcome[] = [];
@@ -107,6 +144,7 @@ export async function stageAEmail(opts: {
 
   for (const { m, fromAdd } of queue) {
     const from = m.from?.emailAddress?.address?.toLowerCase() ?? "";
+    const tooOld = new Date(m.receivedDateTime) < since; // filed, but not in the paper
     try {
       const email = await parseEmail(await mail.mime(m.id));
       const article = cleanArticle(email.html, email.text, { title: email.subject, listPost: email.listPost });
@@ -119,7 +157,10 @@ export async function stageAEmail(opts: {
         source = { id: created.id, match: created.match, status: "new", fixedSectionId: null };
       }
 
-      const decision = classify(facts, { mode: config.mailbox.mode, source, rules });
+      let decision = classify(facts, { mode: config.mailbox.mode, source, rules });
+      // A Check rule keeps things out of the paper, and older mail isn't going there: leave it, rather than delete
+      // something you may have just moved to the Inbox.
+      if (tooOld && decision.action === "hide") decision = { action: "skip", why: `${decision.why}, older mail` };
       const sectionName = (id: string | null) => (id ? (folders.sections.get(id)?.name ?? id) : "_Sorting");
       const destination =
         decision.action === "include" ? sectionName(decision.sectionId)
@@ -128,8 +169,6 @@ export async function stageAEmail(opts: {
       // A skipped email doesn't create a source.
       if (decision.action === "skip") created = null;
 
-      // Mail you drop into _Add is filed whatever its age; only the last few days' mail goes in the paper.
-      const tooOld = new Date(m.receivedDateTime) < since;
       outcomes.push({
         subject: email.subject, from: facts.sender, decision, source: source.id, newSource: Boolean(created), words: article.wordCount,
         destination: tooOld && decision.action === "include" ? `${destination} (older than ${config.retention.days} days: filed, not in the paper)` : destination,
@@ -184,7 +223,11 @@ export async function stageAEmail(opts: {
           );
           if (decision.action === "hide") db.prepare("INSERT OR IGNORE INTO rule_hits (rule_id, item_id, at) VALUES (?, ?, ?)").run(decision.ruleId, itemId, nowIso);
         }
-        db.prepare("INSERT OR IGNORE INTO seen (key, first_seen_at) VALUES (?, ?)").run(seenKey(email.messageId), nowIso);
+        // Outlook's id for the email is what the next run checks; it's normally the same as the one in the email.
+        for (const id of new Set([email.messageId, m.internetMessageId || email.messageId])) {
+          db.prepare("INSERT OR IGNORE INTO seen (key, first_seen_at) VALUES (?, ?)").run(seenKey(id), nowIso);
+        }
+        db.prepare("DELETE FROM agent_state WHERE key = ?").run(olderFailedKey(m.id));
         // The mail log (90 days): for testing rules against recent mail, and the skipped-mail list.
         db.prepare(
           `INSERT OR REPLACE INTO mail_log (message_key, message_id, received_at, sender, sender_name, subject, list_id, word_count, links_json, source_id, decision, why, rule_id, item_id)
@@ -210,7 +253,7 @@ export async function stageAEmail(opts: {
       } catch (e) {
         transaction(db, () => {
           db.prepare("DELETE FROM items WHERE id = ?").run(itemId);
-          db.prepare("DELETE FROM seen WHERE key = ?").run(seenKey(email.messageId));
+          db.prepare("DELETE FROM seen WHERE key IN (?, ?)").run(seenKey(email.messageId), seenKey(m.internetMessageId));
           db.prepare("DELETE FROM mail_log WHERE message_key = ?").run(email.messageId);
           if (created) db.prepare("DELETE FROM sources WHERE id = ?").run(created.id);
         });
@@ -219,7 +262,7 @@ export async function stageAEmail(opts: {
       }
       // A roundup or multi-section newsletter becomes its pieces (PLAN.md §4.4). If that goes wrong it's
       // still in the paper as one article.
-      // Too old for the paper (dropped into _Add): it's only filed, so there's nothing to split.
+      // Too old for the paper: it's only filed, so there's nothing to split.
       if (keep && decision.action === "include" && !tooOld) {
         // A cartoon of the day, from a newsletter set to show its cartoons: kept with the item for Everything Else.
         const showsCartoons = (db.prepare("SELECT cartoon FROM sources WHERE id = ?").get(source.id) as { cartoon: number } | undefined)?.cartoon === 1;
@@ -230,6 +273,7 @@ export async function stageAEmail(opts: {
       }
     } catch (e) {
       counts.errors!++;
+      if (tooOld && !fromAdd && !dryRun) db.prepare("INSERT OR REPLACE INTO agent_state (key, value) VALUES (?, ?)").run(olderFailedKey(m.id), now.toISOString());
       outcomes.push({ subject: m.subject, from, decision: { action: "skip", why: "error" }, destination: "stays where it is", source: "-", newSource: false, words: 0, error: (e as Error).message });
     }
   }

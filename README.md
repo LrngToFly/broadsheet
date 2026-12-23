@@ -79,7 +79,7 @@ The full step-by-step guide is **[docs/DEPLOY.md](docs/DEPLOY.md)** (about an ho
    ```bash
    scripts/install.sh --client-id <your client id>
    ```
-   It creates the config file, signs in to the newsletter account, creates the Outlook folders, offers to file older newsletters already in the Inbox (`broadsheet backfill`, kept out of the paper), checks everything, schedules the agent every 15 minutes and builds Broadsheet Admin. It's safe to run again; `--check` only reports what it would do.
+   It creates the config file, signs in to the newsletter account, creates the Outlook folders, checks everything, schedules the agent every 15 minutes and builds Broadsheet Admin. It's safe to run again; `--check` only reports what it would do.
    If anything goes wrong later, `pnpm agent doctor` checks the whole setup (sign-in, folders, OneDrive, the AI model, the schedule, runs and backups, and your reader site) and says what to fix.
 5. **Read it:** open `https://<you>.github.io/broadsheet/` on your phone, sign in with the newsletter account, and add it to your Home Screen.
 

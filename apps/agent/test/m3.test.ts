@@ -146,6 +146,7 @@ function fakeMailbox(messages: { id: string; folder: string; mime: string; inter
 }
 
 describe("Stage A for email", () => {
+  const NOW = new Date("2026-11-27T12:00:00Z");
   const config = Config.parse({
     microsoft: { clientId: "11111111-2222-3333-4444-555555555555" },
     rules: [{ id: "no-promos", kind: "check", wording: "No promos", conditions: [{ field: "subject", op: "contains", value: "last chance" }] }],
@@ -171,7 +172,7 @@ describe("Stage A for email", () => {
 
   it("dry run decides but changes nothing", async () => {
     const { db, box, contentDir } = setup();
-    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: true });
+    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: true, now: NOW });
     expect(r.counts).toMatchObject({ included: 2, skipped: 1, hidden: 1, errors: 0 });
     expect(box.moves).toEqual([]);
     expect(db.prepare("SELECT count(*) n FROM items").get()).toEqual({ n: 0 });
@@ -179,7 +180,7 @@ describe("Stage A for email", () => {
 
   it("files, hides, leaves account mail alone, saves content, and never processes an email twice", async () => {
     const { db, box, contentDir } = setup();
-    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false });
+    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false, now: NOW });
     expect(r.counts).toMatchObject({ included: 2, skipped: 1, hidden: 1, newSources: 1, errors: 0 }); // both test emails share one List-Id
     expect(box.moves).toEqual(expect.arrayContaining([["m1", "SORT"], ["m3", "deleteditems"], ["m4", "SORT"]]));
     expect(box.moves.some(([id]) => id === "m2")).toBe(false);
@@ -189,7 +190,7 @@ describe("Stage A for email", () => {
     expect(readFileSync(join(contentDir, itemIdFor("<m1@x>"), "article.txt"), "utf8")).toContain("Late tomatoes");
     expect(db.prepare("SELECT hidden_by FROM items WHERE id = ?").get(itemIdFor("<m3@x>"))).toEqual({ hidden_by: "no-promos" });
 
-    const again = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false });
+    const again = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false, now: NOW });
     expect(again.outcomes).toEqual([]); // m2 stayed in the Inbox but is remembered as seen
   });
 
@@ -198,7 +199,7 @@ describe("Stage A for email", () => {
     box.port.move = async () => {
       throw new Error("Graph is down");
     };
-    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false });
+    const r = await stageAEmail({ mail: box.port, db, config, contentDir, dryRun: false, now: NOW });
     expect(r.counts.errors).toBe(3);
     expect(db.prepare("SELECT count(*) n FROM items").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT key FROM seen").all()).toEqual([{ key: "mail:<m2@x>" }]); // only the skipped one

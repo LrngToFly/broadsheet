@@ -181,14 +181,14 @@ async function aiCheckCmd(): Promise<boolean> {
   }
 }
 
-/** The first-install scan: file the Inbox's older newsletters through _Add, without putting them in the paper. */
+/** On demand: file the Inbox's older newsletters through _Add, without putting them in the paper. */
 async function backfillCmd() {
   const days = flag("days") !== undefined ? Number(flag("days")) : BACKFILL_DEFAULT_DAYS;
   const dryRun = has("dry-run");
   await withConfigAndDb(async (config, db) => {
     const r = await backfill({ mail: new Mail(services(config).graph), db, config, days, dryRun, log: has("json") ? undefined : (l) => console.log(`  ${l}`) });
     if (has("json")) return console.log(JSON.stringify(r));
-    if (!r.considered) return console.log(`No older mail in the Inbox from the last ${days} days (the regular runs already read the last ${config.retention.days}).`);
+    if (!r.considered) return console.log(`No older mail waiting in the Inbox from the last ${days} days.`);
     console.log(dryRun
       ? `\nWould file ${r.moved} older newsletter(s) through _Add; ${r.left} email(s) would stay in the Inbox. Run it without --dry-run to do it.`
       : `\nMoved ${r.moved} older newsletter(s) to _Add; ${r.left} email(s) stay in the Inbox. The next runs file them in their sections' folders (Gemma picks a section for those without a fixed one while you're away). They won't appear in the paper.`);
@@ -1334,7 +1334,8 @@ try {
   logout                    remove the saved sign-in
   folders [--create]        check (or create/rename) the Outlook section folders
   backfill [--days 30] [--dry-run]
-                            file the Inbox's older newsletters (first install): through _Add into their
+                            file the Inbox's older newsletters now (in a newsletter account the regular
+                            runs do it by themselves, 50 at a time): through _Add into their
                             sections' folders, creating their sources, never in the paper
   run                       stage A, publish, then stage B if you're away (what launchd runs)
   run --stage a [--dry-run] file new newsletters, poll feeds, publish

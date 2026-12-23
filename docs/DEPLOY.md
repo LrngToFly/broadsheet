@@ -73,12 +73,12 @@ pnpm install
 pnpm agent init --client-id <id>        # creates ~/Library/Application Support/Broadsheet/broadsheet.config.json
 pnpm agent login                        # sign in with the NEWSLETTER account (a code you enter in a browser)
 pnpm agent folders --create             # creates "The Broadsheet" and its section folders in that mailbox
-pnpm agent backfill --days 30 --dry-run # optional: older newsletters already in the Inbox (drop --dry-run to file them)
+pnpm agent backfill --days 30 --dry-run # optional: preview how older newsletters already in the Inbox will be filed
 pnpm agent doctor                       # checks sign-in, folders, OneDrive, Ollama, the schedule, backups and your reader site
 pnpm agent install                      # runs the agent every 15 minutes, in the background
 ```
 
-`init` works out your reader's address from your fork's GitHub address (`readerUrl` in the config file). The first run collects the last few days of newsletters; Gemma reads them the next time you leave the Mac alone for 10 minutes. If the newsletter account already has older newsletters in its Inbox, `backfill` files them into their section folders (and creates their sources) without putting them in the paper; the install script offers it.
+`init` works out your reader's address from your fork's GitHub address (`readerUrl` in the config file). The first run collects the last few days of newsletters; Gemma reads them the next time you leave the Mac alone for 10 minutes. If the newsletter account already has older newsletters in its Inbox, the runs also file them into their section folders (and create their sources), 50 per run, without putting them in the paper.
 
 ## 6. Broadsheet Admin, the Mac app (5 minutes, optional)
 

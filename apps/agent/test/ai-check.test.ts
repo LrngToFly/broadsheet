@@ -22,6 +22,7 @@ function fakeModel(bad: "none" | "context" | "json" | "judgment" = "none", opts:
       if (all.includes("SAME specific story")) return r(`{"same": [1]}`);
       if (bad === "json") return r("Sorry, I can't help with that.");
       if (all.includes("Black Friday")) return r(enrichment({ is_article: bad === "judgment", section: "everything-else", interest: 0 }));
+      if (all.includes("restoring old orchards")) return r(enrichment({ is_article: false, inbox_kind: "podcast" }));
       if (all.includes("crypto token")) return r(enrichment({ section: "everything-else", hidden_by_rule: "rule-crypto" }));
       if (all.includes("seawall")) return r(enrichment({ section: "current-events", summary: "Residents voted for a seawall." }));
       return r(enrichment({}));

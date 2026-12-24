@@ -66,7 +66,7 @@ struct EmailPage: View {
                         }
                     }
                 } header: { Text("Skipped mail") } footer: {
-                    Text("Left in the Inbox as account, sign-in, receipt or welcome mail, or from a newsletter you turned off. Include this one moves it into _Add.")
+                    Text("Left in the Inbox as account, sign-in, receipt or welcome mail, a request for contributions, a pointer to a podcast episode, or from a newsletter you turned off. Include this one moves it into _Add.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 

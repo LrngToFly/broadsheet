@@ -106,6 +106,8 @@ describe("deciding what to do with an email", () => {
     expect(welcome("Welcome to the slow season", { sentBefore: false })).not.toBeNull(); // the first email: a welcome
     expect(welcome("Welcome to Garden Letter!", { sentBefore: true })).not.toBeNull();
     expect(welcome("Welcome to the Garden Letter app", { senderName: "Garden Letter", sentBefore: true })).not.toBeNull();
+    expect(welcome("Garden Letter: Welcome!", { sentBefore: false, wordCount: 900 })).not.toBeNull(); // a long first welcome
+    expect(welcome("Welcome to the slow season", { sentBefore: false, wordCount: 2000 })).toBeNull();
     expect(welcome("Your login link", { sentBefore: true })).not.toBeNull(); // only "Welcome to" is affected
   });
 

@@ -12,6 +12,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import type { InboxKind } from "@broadsheet/shared";
 import { enrich, extractJson, type EnrichContext, type EnrichInput } from "./enrich.ts";
 import { sameStory } from "./stories.ts";
 import type { LlmProvider } from "./provider.ts";
@@ -37,7 +38,7 @@ const SECTIONS = [
 const CRYPTO_RULE = { id: "rule-crypto", instruction: "Hide posts that are mainly about cryptocurrency or crypto trading.", sourceId: null };
 
 const para = (...s: string[]) => s.join(" ");
-const SAMPLES: { name: string; input: EnrichInput; expect: { section?: string; article?: boolean; rule?: string | null; maxSentences?: number } }[] = [
+const SAMPLES: { name: string; input: EnrichInput; expect: { section?: string; article?: boolean; rule?: string | null; inboxKind?: InboxKind | null; maxSentences?: number } }[] = [
   {
     name: "a technology article",
     input: {
@@ -60,7 +61,22 @@ const SAMPLES: { name: string; input: EnrichInput; expect: { section?: string; a
         ),
       ].join("\n\n"),
     },
-    expect: { section: "technology", article: true, rule: null },
+    expect: { section: "technology", article: true, rule: null, inboxKind: null },
+  },
+  {
+    name: "a podcast pointer that stays in the Inbox",
+    input: {
+      title: "Episode 41: Rosa Lind on restoring old orchards",
+      source: "Sample Garden Notes",
+      author: "Pat Moss",
+      fixedSection: null,
+      text: para(
+        "Listen now (38 min). In this week's episode of the Sample Garden Notes podcast, I talk to orchardist Rosa Lind about bringing neglected apple trees back into fruit.",
+        "We cover winter pruning, finding old varieties, and why she never feeds a tree in its first year. Rosa runs a small orchard and is the author of a book on heritage apples.",
+        "Listen on your favourite podcast app, and please leave us a rating.",
+      ),
+    },
+    expect: { inboxKind: "podcast" },
   },
   {
     name: "a sales email",
@@ -215,6 +231,7 @@ export async function aiCheck(opts: {
         s.expect.article !== undefined && d.is_article !== s.expect.article && `is_article ${d.is_article} (expected ${s.expect.article})`,
         s.expect.section && d.is_article && d.section !== s.expect.section && `section ${d.section} (expected ${s.expect.section})`,
         s.expect.rule !== undefined && (d.hidden_by_rule ?? null) !== s.expect.rule && `hidden_by_rule ${d.hidden_by_rule ?? "null"} (expected ${s.expect.rule ?? "null"})`,
+        s.expect.inboxKind !== undefined && d.inbox_kind !== s.expect.inboxKind && `inbox_kind ${d.inbox_kind ?? "null"} (expected ${s.expect.inboxKind ?? "null"})`,
         s.expect.maxSentences && sentences(d.summary) > s.expect.maxSentences && `a ${sentences(d.summary)}-sentence summary for a brief`,
         !d.summary.trim() && "an empty summary",
       ].filter(Boolean);

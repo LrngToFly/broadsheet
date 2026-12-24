@@ -4,7 +4,7 @@
 // back, and if you are it finishes that item and stops.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Config } from "@broadsheet/shared";
+import type { Config, InboxKind } from "@broadsheet/shared";
 import type { Db } from "../db/db.ts";
 import type { ActivitySample } from "../activity.ts";
 import { aiMayRun, onlyBecauseActive } from "../activity.ts";
@@ -19,6 +19,14 @@ import { formatOf, splitIfDue } from "./split.ts";
 import { FALLBACK_SECTION_ID } from "@broadsheet/shared";
 
 export const MAX_AI_ATTEMPTS = 3;
+
+/** Why Gemma sent an email back to the Inbox, as Admin and the log say it. */
+export const INBOX_WHY: Record<InboxKind, string> = {
+  confirmation: "confirmation email",
+  welcome: "welcome email",
+  donation: "only asks for contributions",
+  podcast: "only points to a podcast episode",
+};
 
 export type StageBOutcome = { title: string; result: string; seconds: number; error?: string };
 export type StageBResult = { deferred: string | null; outcomes: StageBOutcome[]; pendingLeft: number; unloaded: boolean };
@@ -75,6 +83,7 @@ export async function stageB(opts: {
     mail: r.mail_action as "deleted-items" | "leave",
   }));
   const sortingId = (db.prepare("SELECT value FROM agent_state WHERE key = 'folder:_sorting'").get() as { value: string } | undefined)?.value;
+  const droppedInAdd = (itemId: string) => Boolean(db.prepare("SELECT 1 FROM mail_log WHERE item_id = ? AND why = 'dropped in _Add'").get(itemId));
   const wasLoaded = await llm.isLoaded().catch(() => false);
   const learned = learn(db); // for section hints from your moves
   const readerProfile = scoringProfile(db, config); // your words, the learned profile, and your recent ratings
@@ -172,9 +181,13 @@ export async function stageB(opts: {
       const sectionId = fixed ?? yours ?? hinted ?? d.section;
       const sectionSource = fixed ? "fixed" : yours ? "user" : hinted ? "learned" : "ai";
       // You said "Show it again": no rule or "not an article" verdict hides it now.
-      const rule = d.hidden_by_rule && !it.shown_anyway ? instructionRules.find((x) => x.id === d.hidden_by_rule) : undefined;
+      // A confirmation, welcome, donation request or podcast episode goes back to the Inbox and stays out of the paper,
+      // unless you asked for it: "Show it again", "Always show", or dropped in _Add. It wins over a rule, which might
+      // delete the email. A piece of a split newsletter has no email of its own.
+      const inboxKind = it.channel === "email" && !it.parent_id && !it.shown_anyway && !it.always_show && !droppedInAdd(it.id) ? d.inbox_kind : null;
+      const rule = d.hidden_by_rule && !it.shown_anyway && !inboxKind ? instructionRules.find((x) => x.id === d.hidden_by_rule) : undefined;
       // You said "Show it again", or you always want this newsletter: Gemma's "not an article" doesn't hide it.
-      const isArticle = d.is_article || Boolean(it.shown_anyway) || Boolean(it.always_show);
+      const isArticle = !inboxKind && (d.is_article || Boolean(it.shown_anyway) || Boolean(it.always_show));
       db.prepare(
         `UPDATE items SET summary = ?, key_points_json = ?, tags_json = ?, interest = ?, why_its_here = ?, read_minutes = ?, is_article = ?,
            section_id = ?, section_source = ?, hidden_by = ?, model = ?, ai_status = 'done', ai_attempts = ai_attempts + 1 WHERE id = ?`,
@@ -189,21 +202,24 @@ export async function stageB(opts: {
       // An email the AI filed earlier is re-filed if the AI changes its mind (re-reading after a prompt change).
       let filed = "";
       const previousAiFolder = it.section_source === "ai" || it.section_source === "learned" ? sections.find((s) => s.id === it.section_id)?.mail_folder_id : undefined;
-      const movable = it.mail_folder_id === sortingId || (previousAiFolder && it.mail_folder_id === previousAiFolder);
+      const fixedFolder = inboxKind && fixed ? sections.find((s) => s.id === fixed)?.mail_folder_id : undefined; // filed on arrival
+      const movable = it.mail_folder_id === sortingId || [previousAiFolder, fixedFolder].some((f) => f && it.mail_folder_id === f);
       if (it.channel === "email" && it.message_id && it.mail_folder_id && movable) {
-        const target = rule ? (rule.mail === "deleted-items" ? "deleteditems" : null) : sections.find((s) => s.id === sectionId)?.mail_folder_id;
+        const target = inboxKind ? "inbox" : rule ? (rule.mail === "deleted-items" ? "deleteditems" : null) : sections.find((s) => s.id === sectionId)?.mail_folder_id;
         if (target && target !== it.mail_folder_id) {
           try {
             await mail.move(it.message_id, target);
             db.prepare("UPDATE items SET mail_folder_id = ? WHERE id = ?").run(target, it.id);
-            filed = target === "deleteditems" ? " → Deleted Items" : ` → ${sections.find((s) => s.id === sectionId)?.name}`;
+            // Listed in Admin's Skipped mail, with "Include this one".
+            if (inboxKind) db.prepare("UPDATE mail_log SET decision = 'skip', why = ? WHERE item_id = ?").run(INBOX_WHY[inboxKind], it.id);
+            filed = inboxKind ? " → back to the Inbox" : target === "deleteditems" ? " → Deleted Items" : ` → ${sections.find((s) => s.id === sectionId)?.name}`;
           } catch (e) {
             filed = ` (couldn't file the email: ${(e as Error).message}; it stays in _Sorting)`;
           }
         }
       }
       if (it.parent_id) filed += await fileNewsletter(it.parent_id);
-      const verdict = rule ? `hidden by rule "${rule.id}"` : !isArticle ? "not an article (left out of the paper)" : `${sections.find((s) => s.id === sectionId)?.name}, interest ${d.interest}`;
+      const verdict = inboxKind ? `${INBOX_WHY[inboxKind]} (left out of the paper)` : rule ? `hidden by rule "${rule.id}"` : !isArticle ? "not an article (left out of the paper)" : `${sections.find((s) => s.id === sectionId)?.name}, interest ${d.interest}`;
       result.outcomes.push({ title: it.title, result: `${verdict}${filed}`, seconds: r.seconds });
     }
 

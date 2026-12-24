@@ -97,12 +97,12 @@ const TRANSACTIONAL_SUBJECT = new RegExp(
 );
 
 /**
- * "Welcome to ..." is a sign-up email when it's the first one from this sender, or when it names the newsletter.
- * Otherwise it's the title of a post ("Welcome to the slow season").
+ * A sender's first email with a "Welcome ..." subject is a sign-up email, even a long one. Later, a short "Welcome
+ * to ..." is one only if it names the newsletter; otherwise it's a post's title ("Welcome to the slow season").
  */
 function isWelcome(f: EmailFacts): boolean {
-  if (!/^welcome to\b/i.test(f.subject)) return false;
-  if (!f.sentBefore) return true;
+  if (!f.sentBefore) return /^([^:]{1,60}: ?)?welcome\b/i.test(f.subject) && f.wordCount < 1200;
+  if (!/^welcome to\b/i.test(f.subject) || f.wordCount >= 600) return false;
   const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const subject = ` ${plain(f.subject)} `;
   const { author, publication } = splitSenderName(f.senderName);
@@ -112,7 +112,7 @@ function isWelcome(f: EmailFacts): boolean {
 /** Account or transactional mail is left in the Inbox (PLAN.md §3.2). Returns the reason, or null. */
 export function accountMailReason(f: EmailFacts): string | null {
   if (ACCOUNT_SENDERS.test(f.sender)) return "Microsoft account email";
-  if ((TRANSACTIONAL_SUBJECT.test(f.subject) || isWelcome(f)) && f.wordCount < 600) return "sign-in, receipt or welcome email";
+  if ((TRANSACTIONAL_SUBJECT.test(f.subject) && f.wordCount < 600) || isWelcome(f)) return "sign-in, receipt or welcome email";
   return null;
 }
 

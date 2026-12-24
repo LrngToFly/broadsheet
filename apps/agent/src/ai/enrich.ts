@@ -101,7 +101,13 @@ export function buildMessages(item: EnrichInput, ctx: EnrichContext): { messages
     `Be accurate and neutral; never invent facts that are not in the text.`,
     `Choose the single most specific section that fits, even loosely. Use ${FALLBACK_SECTION_ID} only when no other section fits at all.`,
     `Set is_article to false ONLY when the email's main purpose is to sell something (a sale, discount or upgrade offer), to ask for money or votes, or to manage an account (receipt, sign-in, welcome).`,
-    `Everything else IS an article, including short posts, personal essays, holiday reflections, and video or podcast posts with a description. When unsure, set is_article to true.`,
+    `Everything else IS an article, including short posts, personal essays, holiday reflections, and video posts with a description. When unsure, set is_article to true.`,
+    `Set inbox_kind when the WHOLE email is one of these, and to null otherwise:`,
+    `- "confirmation": asks to confirm a subscription or address, or confirms a sign-up, order or payment.`,
+    `- "welcome": greets a new subscriber and says what to expect.`,
+    `- "donation": its purpose is to ask for donations or contributions to the sender (any news in it only leads up to the ask). Not a sale or subscription offer, and not an article with an appeal above or below it.`,
+    `- "podcast": points to ONE episode of the sender's own podcast or show, with little more than a description, guest bio, show notes or player links. Show notes often list the topics, links and recommendations of that one episode ("On today's show, we discuss: ..."); that is still "podcast". Not a written article or a transcript that can be read instead of listening, not a list of several episodes or stories, and not an article that only mentions a podcast.`,
+    `When unsure, set inbox_kind to null.`,
     `Tags are 1-3 word topics, lower case.`,
     rules.length
       ? [`The reader has these rules. If the item clearly breaks one, set hidden_by_rule to its id; otherwise null:`, ...rules.map((r) => `- ${r.id}: ${r.instruction}`)].join("\n")

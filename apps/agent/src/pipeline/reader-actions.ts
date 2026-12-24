@@ -188,9 +188,9 @@ export async function applyActions(opts: { db: Db; mail: MailPort; actions: Read
           // Not drafted yet: no need to any more.
           db.prepare("UPDATE rule_requests SET status = 'dismissed', excerpt = NULL, updated_at = ? WHERE item_id = ? AND status = 'pending'").run(now, a.itemId);
         });
-        // The email comes back from Deleted Items (or the Inbox, if a rule left it there) to its section folder.
+        // The email comes back from Deleted Items (or the Inbox, if a rule or Gemma left it there) to its section folder.
         const home = (row.section_id && sections.get(row.section_id)) || sortingId;
-        if (item.channel === "email" && item.message_id && home && (item.mail_folder_id === DELETED_ITEMS || item.mail_folder_id === null)) {
+        if (item.channel === "email" && item.message_id && home && (item.mail_folder_id === DELETED_ITEMS || item.mail_folder_id === "inbox" || item.mail_folder_id === null)) {
           try {
             await mail.move(item.message_id, home);
             db.prepare("UPDATE items SET mail_folder_id = ? WHERE id = ?").run(home, a.itemId);

@@ -108,7 +108,8 @@ The agent supports two **mailbox modes**, set in Admin:
   - sign-in links and codes (Substack's "Your login link"),
   - payment receipts and subscription confirmations,
   - Microsoft account and security notices,
-  - welcome emails with no article content. A short "Welcome to…" email counts as one if it's the first from that sender, or names the newsletter; otherwise it's taken for a post's title.
+  - welcome emails with no article content. A sender's first email with a "Welcome…" subject counts as one (under 1,200 words); later, only a short "Welcome to…" that names the newsletter does, since otherwise it's a post's title.
+- **Back to the Inbox once Gemma has read it:** confirmation and welcome emails the subject didn't give away, emails that only ask for contributions, and emails that only point to one episode of the sender's own podcast (`inbox_kind`). They stay out of the paper and are listed in Admin's Skipped mail. Not applied to an email dropped into `_Add`, a newsletter set to "Always show", or an item you chose to show again.
 
   These are recognized from their senders and headers, and the fact that they don't look like an article. Admin lists what was skipped, in case one was a real post.
 - **Exclude rules** handle anything else you don't want, such as an author whose emails you keep but don't want in the paper. Conditions: sender address or domain, subject contains / matches, mailing-list ID, body contains. These are the **Check** rules of [§4.3](#43-hiding-things-and-rules-in-plain-english), which also covers hiding items from the reader and rules written in plain English.

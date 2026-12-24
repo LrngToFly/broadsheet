@@ -109,6 +109,14 @@ function keepSeen(db: Db, inbox: MessageSummary[], now: Date): void {
   });
 }
 
+/** Has this sender, under this name, sent a newsletter before this email? From the mail log (90 days). The name matters:
+ *  one address can send several newsletters, each with its own welcome email. */
+export function sentBefore(db: Db, f: { sender: string; senderName: string }, receivedAt: string): boolean {
+  return Boolean(
+    db.prepare("SELECT 1 FROM mail_log WHERE sender = ? AND sender_name IS ? AND received_at < ? AND decision != 'skip' LIMIT 1").get(f.sender, f.senderName || null, receivedAt),
+  );
+}
+
 export async function stageAEmail(opts: {
   mail: MailPort;
   db: Db;
@@ -148,7 +156,8 @@ export async function stageAEmail(opts: {
     try {
       const email = await parseEmail(await mail.mime(m.id));
       const article = cleanArticle(email.html, email.text, { title: email.subject, listPost: email.listPost });
-      const facts = emailFacts(email, article, from, fromAdd);
+      const base = emailFacts(email, article, from, fromAdd);
+      const facts = { ...base, sentBefore: sentBefore(db, base, m.receivedDateTime) };
 
       let source = matchSource(facts, sources);
       let created: ReturnType<typeof newSourceFor> | null = null;

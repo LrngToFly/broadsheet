@@ -13,6 +13,8 @@ export type EmailFacts = {
   links: string[];
   /** It was dropped into the _Add folder: always include it. */
   fromAddFolder: boolean;
+  /** This sender, under this name, has sent newsletters before this one. */
+  sentBefore?: boolean;
 };
 
 export type SourceRow = {
@@ -90,15 +92,27 @@ const TRANSACTIONAL_SUBJECT = new RegExp(
     String.raw`\byour (order|invoice)\b`,
     String.raw`\bsubscription (confirmed|receipt|renewal|cancel)`,
     String.raw`\bthank(s| you) for (subscribing|signing up|joining|your (order|purchase|payment|subscription))\b`,
-    String.raw`^welcome to\b`,
   ].join("|"),
   "i",
 );
 
+/**
+ * "Welcome to ..." is a sign-up email when it's the first one from this sender, or when it names the newsletter.
+ * Otherwise it's the title of a post ("Welcome to the slow season").
+ */
+function isWelcome(f: EmailFacts): boolean {
+  if (!/^welcome to\b/i.test(f.subject)) return false;
+  if (!f.sentBefore) return true;
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const subject = ` ${plain(f.subject)} `;
+  const { author, publication } = splitSenderName(f.senderName);
+  return [f.senderName, author ?? "", publication].map(plain).some((name) => name && subject.includes(` ${name} `));
+}
+
 /** Account or transactional mail is left in the Inbox (PLAN.md §3.2). Returns the reason, or null. */
 export function accountMailReason(f: EmailFacts): string | null {
   if (ACCOUNT_SENDERS.test(f.sender)) return "Microsoft account email";
-  if (TRANSACTIONAL_SUBJECT.test(f.subject) && f.wordCount < 600) return "sign-in, receipt or welcome email";
+  if ((TRANSACTIONAL_SUBJECT.test(f.subject) || isWelcome(f)) && f.wordCount < 600) return "sign-in, receipt or welcome email";
   return null;
 }
 

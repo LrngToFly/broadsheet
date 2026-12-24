@@ -6,7 +6,7 @@ import { Config } from "@broadsheet/shared";
 import { cleanArticle, canonicalFrom } from "../src/content/clean.ts";
 import { parseEmail, platformOf } from "../src/content/email.ts";
 import { accountMailReason, classify, matchSource, newSourceFor, splitSenderName, type EmailFacts, type RuleRow } from "../src/pipeline/classify.ts";
-import { stageAEmail, itemIdFor, type MailPort } from "../src/pipeline/stage-a-email.ts";
+import { sentBefore, stageAEmail, itemIdFor, type MailPort } from "../src/pipeline/stage-a-email.ts";
 import { openDb, syncConfig } from "../src/db/db.ts";
 
 // ---- A made-up Substack-style email -------------------------------------------------------------------
@@ -98,6 +98,27 @@ describe("deciding what to do with an email", () => {
     expect(accountMailReason(facts({ subject: "You're in for a treat: 10 tomato varieties", wordCount: 1500 }))).toBeNull(); // a real, long post
     expect(accountMailReason(facts({ subject: "Receipt for your payment", wordCount: 2000 }))).toBeNull(); // long: probably an article
     expect(accountMailReason(facts())).toBeNull();
+  });
+
+  it("tells a post titled \"Welcome to ...\" from a welcome email", () => {
+    const welcome = (subject: string, o: Partial<EmailFacts> = {}) => accountMailReason(facts({ subject, wordCount: 100, senderName: "Ann Lee from Garden Letter", ...o }));
+    expect(welcome("Welcome to the slow season", { sentBefore: true })).toBeNull(); // a post
+    expect(welcome("Welcome to the slow season", { sentBefore: false })).not.toBeNull(); // the first email: a welcome
+    expect(welcome("Welcome to Garden Letter!", { sentBefore: true })).not.toBeNull();
+    expect(welcome("Welcome to the Garden Letter app", { senderName: "Garden Letter", sentBefore: true })).not.toBeNull();
+    expect(welcome("Your login link", { sentBefore: true })).not.toBeNull(); // only "Welcome to" is affected
+  });
+
+  it("knows a sender by address and name, from earlier newsletters only", () => {
+    const db = openDb(":memory:");
+    const log = (key: string, name: string, at: string, decision: string) =>
+      db.prepare("INSERT INTO mail_log (message_key, received_at, sender, sender_name, subject, decision) VALUES (?, ?, 'hi@garden.example', ?, 's', ?)").run(key, at, name, decision);
+    log("a", "Garden Letter", "2026-11-20T00:00:00Z", "include");
+    log("b", "Seed Notes", "2026-11-20T00:00:00Z", "skip");
+    const before = (senderName: string, at: string) => sentBefore(db, { sender: "hi@garden.example", senderName }, at);
+    expect(before("Garden Letter", "2026-11-26T00:00:00Z")).toBe(true);
+    expect(before("Garden Letter", "2026-11-19T00:00:00Z")).toBe(false); // that one came later
+    expect(before("Seed Notes", "2026-11-26T00:00:00Z")).toBe(false); // another newsletter from the same address; only its confirmation so far
   });
 
   it("hides what a Check rule matches, but never something you dropped in _Add", () => {

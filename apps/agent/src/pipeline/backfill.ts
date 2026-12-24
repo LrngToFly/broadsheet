@@ -9,7 +9,7 @@ import type { Db } from "../db/db.ts";
 import { parseEmail } from "../content/email.ts";
 import { cleanArticle } from "../content/clean.ts";
 import { classify, matchSource, newSourceFor } from "./classify.ts";
-import { emailFacts, folderIds, loadRules, loadSources, seenKey, type MailPort } from "./stage-a-email.ts";
+import { emailFacts, folderIds, loadRules, loadSources, seenKey, sentBefore, type MailPort } from "./stage-a-email.ts";
 
 export const BACKFILL_DEFAULT_DAYS = 30;
 export const BACKFILL_MAX_DAYS = 365;
@@ -49,7 +49,8 @@ export async function backfill(opts: {
     try {
       const email = await parseEmail(await mail.mime(m.id));
       const article = cleanArticle(email.html, email.text, { title: email.subject, listPost: email.listPost });
-      const facts = emailFacts(email, article, sender, false);
+      const base = emailFacts(email, article, sender, false);
+      const facts = { ...base, sentBefore: sentBefore(db, base, m.receivedDateTime) };
       let source = matchSource(facts, sources);
       if (!source) {
         // Not created here: the regular run creates it when it files the email. Remembered so the same

@@ -76,7 +76,21 @@ const SAMPLES: { name: string; input: EnrichInput; expect: { section?: string; a
         "Listen on your favourite podcast app, and please leave us a rating.",
       ),
     },
-    expect: { inboxKind: "podcast" },
+    expect: { inboxKind: "one_own_episode" },
+  },
+  {
+    name: "a list of podcast episodes, which belongs in the paper",
+    input: {
+      title: "Five episodes for a long winter drive",
+      source: "Sample Garden Notes",
+      author: "Pat Moss",
+      fixedSection: null,
+      text: para(
+        "Heading out for the holidays? Here are five of our favourite podcast episodes from this year.",
+        "1. Saving seed from heritage beans, with a grower who keeps 200 varieties. 2. How a village turned a car park into an orchard. 3. The case against digging. 4. What wild bees need in February. 5. A visit to a 300-year-old walled garden.",
+      ),
+    },
+    expect: { article: true, inboxKind: null },
   },
   {
     name: "a sales email",

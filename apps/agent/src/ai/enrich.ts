@@ -106,7 +106,9 @@ export function buildMessages(item: EnrichInput, ctx: EnrichContext): { messages
     `- "confirmation": asks to confirm a subscription or address, or confirms a sign-up, order or payment.`,
     `- "welcome": greets a new subscriber and says what to expect.`,
     `- "donation": its purpose is to ask for donations or contributions to the sender (any news in it only leads up to the ask). Not a sale or subscription offer, and not an article with an appeal above or below it.`,
-    `- "podcast": points to ONE episode of the sender's own podcast or show, with little more than a description, guest bio, show notes or player links. Show notes often list the topics, links and recommendations of that one episode ("On today's show, we discuss: ..."); that is still "podcast". Not a written article or a transcript that can be read instead of listening, not a list of several episodes or stories, and not an article that only mentions a podcast.`,
+    `- "one_own_episode": points to exactly ONE episode of the sender's OWN podcast or show, with little more than a description, guest bio, show notes or player links.`,
+    `  An email that lists or recommends TWO OR MORE episodes ("ten episodes for your trip", "best of the podcast") is NOT this: set inbox_kind to null and is_article to true. Also null: an episode of someone else's podcast, a written article or transcript that can be read instead of listening, and an article that only mentions a podcast.`,
+    `  Count episodes, not topics: "On today's show, we discuss:" followed by a list of topics, links, films or books is the show notes of ONE episode, so that email is "one_own_episode".`,
     `When unsure, set inbox_kind to null.`,
     `Tags are 1-3 word topics, lower case.`,
     rules.length

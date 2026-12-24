@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 /** Emails that aren't for the paper and stay in the Inbox, whatever their newsletter. */
-export const INBOX_KINDS = ["confirmation", "welcome", "donation", "podcast"] as const;
+export const INBOX_KINDS = ["confirmation", "welcome", "donation", "one_own_episode"] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
 
 export function enrichmentSchema(sectionIds: readonly [string, ...string[]], instructionRuleIds: readonly string[] = []) {

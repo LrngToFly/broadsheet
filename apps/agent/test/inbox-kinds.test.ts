@@ -51,21 +51,21 @@ async function read(kind: string | null | undefined, o: { folder?: string; fixed
 
 describe("emails that belong in the Inbox", () => {
   it("sends a podcast pointer back to the Inbox, out of the paper, and lists it as skipped", async () => {
-    const r = await read("podcast");
+    const r = await read("one_own_episode");
     expect(r.moves).toEqual([["m-a", "inbox"]]);
     expect(r.item).toEqual({ is_article: 0, hidden_by: null, mail_folder_id: "inbox" });
-    expect(r.log).toEqual({ decision: "skip", why: "only points to a podcast episode" });
+    expect(r.log).toEqual({ decision: "skip", why: "only points to an episode of its own podcast" });
   });
 
   it("does so from a fixed section's folder too, and rather than let a rule delete it", async () => {
     expect((await read("donation", { fixed: true, folder: "F-gardening" })).moves).toEqual([["m-a", "inbox"]]);
-    const ruled = await read("podcast", { rule: "no-ads" });
+    const ruled = await read("one_own_episode", { rule: "no-ads" });
     expect(ruled.moves).toEqual([["m-a", "inbox"]]);
     expect(ruled.item).toMatchObject({ hidden_by: null });
   });
 
   it("files everything else as before, and what you asked for", async () => {
-    for (const r of [await read(null), await read(undefined), await read("podcast", { why: "dropped in _Add" }), await read("podcast", { alwaysShow: true })]) {
+    for (const r of [await read(null), await read(undefined), await read("one_own_episode", { why: "dropped in _Add" }), await read("one_own_episode", { alwaysShow: true })]) {
       expect(r.moves).toEqual([["m-a", "F-gardening"]]);
       expect(r.item).toMatchObject({ is_article: 1 });
     }

@@ -25,7 +25,7 @@ export const INBOX_WHY: Record<InboxKind, string> = {
   confirmation: "confirmation email",
   welcome: "welcome email",
   donation: "only asks for contributions",
-  podcast: "only points to a podcast episode",
+  one_own_episode: "only points to an episode of its own podcast",
 };
 
 export type StageBOutcome = { title: string; result: string; seconds: number; error?: string };

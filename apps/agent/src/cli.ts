@@ -22,7 +22,7 @@ import { hiddenCards, publish } from "./pipeline/publish.ts";
 import { parseCheckEvery, stageAFeeds } from "./pipeline/stage-a-feeds.ts";
 import { backfill, BACKFILL_DEFAULT_DAYS } from "./pipeline/backfill.ts";
 import { discoverFeed } from "./feeds/feed.ts";
-import { stageB } from "./pipeline/stage-b.ts";
+import { fileLeftInSorting, stageB } from "./pipeline/stage-b.ts";
 import { learn } from "./pipeline/affinity.ts";
 import { currentProfile, profileNotDue, rebuildProfile, scoringProfile } from "./ai/profile.ts";
 import { applyActions, applyReaderActions } from "./pipeline/reader-actions.ts";
@@ -460,6 +460,11 @@ async function runLocked(opts: { stage?: string; dryRun: boolean; force: boolean
       if (dryRun) return;
       Object.assign(counts, c);
       errors.push(...r.outcomes.filter((o) => o.error).map((o) => `${o.subject}: ${o.error}`));
+
+      const left = await fileLeftInSorting(db, mail);
+      for (const f of left.filed) console.log(`📁 ${f.title} was left in _Sorting → ${f.section}`);
+      for (const e of left.errors) console.log(`  ❌ ${e}`);
+      errors.push(...left.errors);
 
       for (const f of await stageAFeeds({ db, config, contentDir: p.content })) {
         console.log(`${f.error ? "❌" : "📡"} feed ${f.source}: ${f.status}${f.error ? ` (${f.error})` : ""}`);

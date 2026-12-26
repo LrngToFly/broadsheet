@@ -35,6 +35,42 @@ export const INBOX_WHY: Record<InboxKind, string> = {
 export type StageBOutcome = { title: string; result: string; seconds: number; error?: string };
 export type StageBResult = { deferred: string | null; outcomes: StageBOutcome[]; pendingLeft: number; unloaded: boolean };
 
+/**
+ * File emails that are finished with but still in _Sorting: Gemma gave up on them, or Outlook refused the move. Their
+ * records are removed once they're too old for the paper, and after that nothing would ever file them. One without a
+ * section goes where you usually move that newsletter, or to Everything Else. Runs every time; no AI.
+ */
+export async function fileLeftInSorting(db: Db, mail: Pick<MailPort, "move">): Promise<{ filed: { title: string; section: string }[]; errors: string[] }> {
+  const result = { filed: [] as { title: string; section: string }[], errors: [] as string[] };
+  const sortingId = (db.prepare("SELECT value FROM agent_state WHERE key = 'folder:_sorting'").get() as { value: string } | undefined)?.value;
+  if (!sortingId) return result;
+  const left = db
+    .prepare(
+      `SELECT id, title, message_id, section_id, source_id FROM items i
+       WHERE channel = 'email' AND parent_id IS NULL AND message_id IS NOT NULL AND mail_folder_id = ? AND hidden_by IS NULL
+         AND ((kind != 'newsletter' AND ai_status IN ('done', 'failed'))
+           OR (kind = 'newsletter' AND section_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM items p WHERE p.parent_id = i.id AND p.ai_status = 'pending' AND p.hidden_by IS NULL)))`,
+    )
+    .all(sortingId) as { id: string; title: string; message_id: string; section_id: string | null; source_id: string }[];
+  if (!left.length) return result;
+  const sections = new Map((db.prepare("SELECT id, name, mail_folder_id FROM sections").all() as { id: string; name: string; mail_folder_id: string | null }[]).map((s) => [s.id, s]));
+  const learned = learn(db);
+  for (const it of left) {
+    const section = [it.section_id, learned.sectionHint(it.source_id), FALLBACK_SECTION_ID].map((id) => (id ? sections.get(id) : undefined)).find((s) => s?.mail_folder_id);
+    if (!section) continue;
+    try {
+      await mail.move(it.message_id, section.mail_folder_id!);
+      db.prepare("UPDATE items SET mail_folder_id = ?, section_source = CASE WHEN section_id IS NULL THEN 'ai' ELSE section_source END, section_id = coalesce(section_id, ?) WHERE id = ?")
+        .run(section.mail_folder_id, section.id, it.id);
+      result.filed.push({ title: it.title, section: section.name });
+    } catch (e) {
+      result.errors.push(`couldn't file "${it.title}" from _Sorting: ${(e as Error).message}`);
+    }
+  }
+  return result;
+}
+
 export async function stageB(opts: {
   db: Db;
   config: Config;

@@ -144,7 +144,14 @@ export function buildMessages(item: EnrichInput, ctx: EnrichContext): { messages
 export function extractJson(raw: string): unknown {
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
   const body = fenced ? fenced[1]! : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
-  return JSON.parse(body);
+  try {
+    return JSON.parse(body);
+  } catch (e) {
+    // Gemma sometimes doubles the quote before a key ({"a": 1, ""b": 2}), and does it again on every retry.
+    const repaired = body.replace(/([{,]\s*)""(?=\w+"\s*:)/g, '$1"');
+    if (repaired === body) throw e;
+    return JSON.parse(repaired);
+  }
 }
 
 export async function enrich(llm: LlmProvider, item: EnrichInput, ctx: EnrichContext): Promise<EnrichResult> {

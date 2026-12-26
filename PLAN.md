@@ -177,6 +177,7 @@ Each run has two stages. **Stage A** is light and always runs. **Stage B** is th
    - **Included** (in dedicated mode: everything not excluded, and not transactional or account mail): moved right away, to its section folder if the source has a fixed section, otherwise to `_Sorting` ([§4.1](#41-email-folders-mirror-the-sections)). New senders become sources marked **New**.
    - **Account or transactional mail:** left in the Inbox.
    - **Matches a Check rule** ([§4.3](#43-hiding-things-and-rules-in-plain-english)): moved to Deleted Items or left in the Inbox, as that rule says, and listed as hidden.
+   - **Left in `_Sorting`:** an email Gemma gave up on (three failed tries), or that Outlook refused to move, is filed in the section you usually move that newsletter to, or Everything Else.
 4. **Poll the feeds** that are due ([§3.3](#33-following-by-url-direct-feeds)).
 5. **Clean up the content** (Readability throws away images in table-based email layouts, so emails are cleaned directly; Readability is kept for web pages):
    - Sanitize the HTML, and strip tracking pixels and boilerplate.

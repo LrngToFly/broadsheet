@@ -20,6 +20,10 @@ import { FALLBACK_SECTION_ID } from "@broadsheet/shared";
 
 export const MAX_AI_ATTEMPTS = 3;
 
+/** An episode's email this long has a transcript or an article to read, whatever Gemma calls it. Pointers have been
+ *  under about 700 words. */
+export const EPISODE_READ_WORDS = 1000;
+
 /** Why Gemma sent an email back to the Inbox, as Admin and the log say it. */
 export const INBOX_WHY: Record<InboxKind, string> = {
   confirmation: "confirmation email",
@@ -90,7 +94,7 @@ export async function stageB(opts: {
 
   const items = db
     .prepare(
-      `SELECT i.id, i.title, i.author, i.channel, i.published_at, i.shown_anyway, i.message_id, i.mail_folder_id, i.section_id, i.section_source, i.source_id, i.ai_attempts,
+      `SELECT i.id, i.title, i.author, i.channel, i.published_at, i.shown_anyway, i.message_id, i.mail_folder_id, i.section_id, i.section_source, i.source_id, i.ai_attempts, i.word_count,
               i.kind, i.parent_id, parent.title AS newsletter_title, coalesce(s.display_name, s.id) AS source_name, s.always_show
        FROM items i JOIN sources s ON s.id = i.source_id LEFT JOIN items parent ON parent.id = i.parent_id
        WHERE i.ai_status = 'pending' AND i.hidden_by IS NULL
@@ -184,10 +188,12 @@ export async function stageB(opts: {
       // A confirmation, welcome, donation request or podcast episode goes back to the Inbox and stays out of the paper,
       // unless you asked for it: "Show it again", "Always show", or dropped in _Add. It wins over a rule, which might
       // delete the email. A piece of a split newsletter has no email of its own.
-      const inboxKind = it.channel === "email" && !it.parent_id && !it.shown_anyway && !it.always_show && !droppedInAdd(it.id) ? d.inbox_kind : null;
+      const inboxKind = it.channel === "email" && !it.parent_id && !it.shown_anyway && !it.always_show && !droppedInAdd(it.id)
+        && !(d.inbox_kind === "one_own_episode" && it.word_count >= EPISODE_READ_WORDS) ? d.inbox_kind : null;
       const rule = d.hidden_by_rule && !it.shown_anyway && !inboxKind ? instructionRules.find((x) => x.id === d.hidden_by_rule) : undefined;
       // You said "Show it again", or you always want this newsletter: Gemma's "not an article" doesn't hide it.
-      const isArticle = !inboxKind && (d.is_article || Boolean(it.shown_anyway) || Boolean(it.always_show));
+      // One of those kinds that's kept anyway (you asked for it, or it has a transcript) is an article too.
+      const isArticle = !inboxKind && (d.is_article || d.inbox_kind !== null || Boolean(it.shown_anyway) || Boolean(it.always_show));
       db.prepare(
         `UPDATE items SET summary = ?, key_points_json = ?, tags_json = ?, interest = ?, why_its_here = ?, read_minutes = ?, is_article = ?,
            section_id = ?, section_source = ?, hidden_by = ?, model = ?, ai_status = 'done', ai_attempts = ai_attempts + 1 WHERE id = ?`,

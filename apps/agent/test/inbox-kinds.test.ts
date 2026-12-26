@@ -13,7 +13,7 @@ const config = Config.parse({
   rules: [{ id: "no-ads", kind: "instruction", wording: "No ads", instruction: "Hide ads.", mail: "deleted-items" }],
 });
 
-async function read(kind: string | null | undefined, o: { folder?: string; fixed?: boolean; why?: string; alwaysShow?: boolean; rule?: string } = {}) {
+async function read(kind: string | null | undefined, o: { folder?: string; fixed?: boolean; why?: string; alwaysShow?: boolean; rule?: string; words?: number; article?: boolean } = {}) {
   const db = openDb(":memory:");
   syncConfig(db, config);
   db.prepare("UPDATE rules SET status = 'active'").run();
@@ -22,16 +22,16 @@ async function read(kind: string | null | undefined, o: { folder?: string; fixed
   db.prepare("INSERT INTO sources (id, channel, display_name, status, origin, created_at, always_show) VALUES ('s', 'email', 'Garden Letter', 'enabled', 'auto', 'x', ?)").run(o.alwaysShow ? 1 : 0);
   const at = new Date().toISOString();
   db.prepare(
-    `INSERT INTO items (id, source_id, channel, message_id, mail_folder_id, title, published_at, section_id, section_source, created_at, ai_status, story_checked)
-     VALUES ('a', 's', 'email', 'm-a', ?, 'Episode 12', ?, ?, ?, ?, 'pending', 1)`,
-  ).run(o.folder ?? "SORT", at, o.fixed ? "gardening" : null, o.fixed ? "fixed" : null, at);
+    `INSERT INTO items (id, source_id, channel, message_id, mail_folder_id, title, published_at, section_id, section_source, created_at, ai_status, story_checked, word_count)
+     VALUES ('a', 's', 'email', 'm-a', ?, 'Episode 12', ?, ?, ?, ?, 'pending', 1, ?)`,
+  ).run(o.folder ?? "SORT", at, o.fixed ? "gardening" : null, o.fixed ? "fixed" : null, at, o.words ?? 200);
   db.prepare("INSERT INTO mail_log (message_key, received_at, sender, subject, decision, why, item_id) VALUES ('k', ?, 'x', 'Episode 12', 'include', ?, 'a')").run(at, o.why ?? "newsletter");
   const contentDir = mkdtempSync(join(tmpdir(), "bs-kinds-"));
   mkdirSync(join(contentDir, "a"));
   writeFileSync(join(contentDir, "a", "article.txt"), "Listen now.");
   const moves: [string, string][] = [];
   const reply = {
-    is_article: true, inbox_kind: kind, summary: "A pointer to one episode of a podcast.", key_points: [], section: "gardening", tags: [],
+    is_article: o.article ?? true, inbox_kind: kind, summary: "A pointer to one episode of a podcast.", key_points: [], section: "gardening", tags: [],
     why_its_here: "A podcast.", interest: 40, read_minutes: 1, hidden_by_rule: o.rule ?? null,
   };
   const llm: LlmProvider = {
@@ -62,6 +62,14 @@ describe("emails that belong in the Inbox", () => {
     const ruled = await read("one_own_episode", { rule: "no-ads" });
     expect(ruled.moves).toEqual([["m-a", "inbox"]]);
     expect(ruled.item).toMatchObject({ hidden_by: null });
+  });
+
+  it("keeps an episode with a full transcript in the paper, even if Gemma calls it a pointer", async () => {
+    const r = await read("one_own_episode", { words: 6000, article: false });
+    expect(r.moves).toEqual([["m-a", "F-gardening"]]);
+    expect(r.item).toMatchObject({ is_article: 1 });
+    expect((await read("donation", { words: 6000 })).moves).toEqual([["m-a", "inbox"]]); // only episodes
+    expect((await read("one_own_episode", { why: "dropped in _Add", article: false })).item).toMatchObject({ is_article: 1 }); // you asked for it
   });
 
   it("files everything else as before, and what you asked for", async () => {
